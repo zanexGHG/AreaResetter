@@ -1,0 +1,172 @@
+# AreaResetter Public License v1.0
+
+## GPLv3-Based No-Pay2Win Variant
+
+Copyright © 2024 zanexGHG, Fynn
+
+This license applies to the software project known as **AreaResetter**, including its source code, binaries, documentation, configuration files, and associated materials, unless a file clearly states otherwise.
+
+AreaResetter is licensed under the terms of the **GNU General Public License version 3**, as published by the Free Software Foundation, except as modified by the additional terms and restrictions in this license.
+
+Because this license adds a server-use restriction, it is a custom GPLv3-based license and should not be represented as the unmodified GNU General Public License.
+
+---
+
+## 1. Definitions
+
+### 1.1 "Software"
+
+"Software" means AreaResetter and any modified, copied, compiled, or redistributed version of AreaResetter.
+
+### 1.2 "Minecraft Server"
+
+"Minecraft Server" means any Minecraft server, network, proxy-connected network, minigame server, lobby server, survival server, faction server, skyblock server, or similar multiplayer environment where the Software is installed, loaded, used, or made available.
+
+### 1.3 "Real Money"
+
+"Real Money" means legal currency or anything purchased, exchanged, or obtained using legal currency, including but not limited to PayPal payments, credit card payments, bank transfers, cryptocurrency payments, gift cards, paid store credit, subscriptions, paid ranks, paid crates, paid keys, paid tokens, paid gems, paid coins, or other paid virtual currencies.
+
+### 1.4 "Gameplay Advantage"
+
+"Gameplay Advantage" means any benefit that gives a player a direct or indirect competitive, economic, progression, combat, survival, movement, resource, ranking, or power advantage over other players in actual gameplay.
+
+Examples include, but are not limited to:
+
+* paid kits, weapons, armor, tools, items, blocks, spawners, resources, or consumables;
+* paid commands such as `/fly`, `/god`, `/heal`, `/feed`, `/repair`, `/kit`, `/ec`, `/enderchest`, `/back`, `/near`, `/nick` where they affect gameplay;
+* paid homes, claim blocks, chunk loaders, land size, vaults, storage, auction slots, shop limits, sell multipliers, or economy boosts;
+* paid crate keys, loot boxes, gems, coins, tokens, or other currencies that can be exchanged for gameplay benefits;
+* paid access to stronger classes, abilities, perks, cooldown reductions, stat boosts, enchantments, pets with gameplay effects, minions, generators, commands, or bypasses;
+* paid access to restricted areas, worlds, dungeons, bosses, farms, mines, or resources that provide gameplay benefits;
+* paid queue priority where queue access gives earlier or better access to limited gameplay opportunities.
+
+### 1.5 "Pay2Win Server"
+
+A "Pay2Win Server" means any Minecraft Server where players can use Real Money, directly or indirectly, to obtain a Gameplay Advantage over other players.
+
+A server is still considered Pay2Win if the advantage is obtained through an intermediate system, including but not limited to paid gems, coins, credits, tokens, crates, keys, store vouchers, battle passes, subscriptions, or paid ranks.
+
+### 1.6 "Allowed Monetization"
+
+The following are not considered Pay2Win by themselves, provided they do not create a Gameplay Advantage:
+
+* cosmetic ranks;
+* chat colors, name colors, tags, prefixes, suffixes, particles, hats, trails, disguises, or visual-only cosmetics;
+* decorative pets with no gameplay effect;
+* donations with no gameplay benefit;
+* access to a lobby-only `/fly` command where the lobby has no competitive gameplay, economy, progression, survival, combat, farming, or resource advantage;
+* access to cosmetic-only menus or cosmetics-only crates;
+* server access fees, provided all paying players receive the same gameplay conditions and no additional gameplay advantage is sold;
+* purely administrative or quality-of-life perks that do not affect gameplay, competition, progression, survival, combat, resources, economy, or ranking.
+
+---
+
+## 2. Grant of Rights
+
+Subject to the terms of this license, you may use, copy, modify, compile, distribute, and convey the Software under the same general copyleft terms as GNU GPLv3.
+
+You must provide source code when distributing modified or compiled versions of the Software, under this same license.
+
+You may not sublicense the Software under terms that remove or weaken the No-Pay2Win restriction in this license.
+
+---
+
+## 3. No-Pay2Win Server Restriction
+
+You may not install, load, run, operate, host, advertise, support, or otherwise use the Software on a Pay2Win Server.
+
+You may not use the Software as part of a Minecraft Server, Minecraft network, or server infrastructure that sells Gameplay Advantages for Real Money.
+
+This restriction applies regardless of whether the Software itself is used directly for monetization.
+
+For example, you may not use AreaResetter on a Pay2Win survival server even if AreaResetter only resets mines, arenas, regions, or worlds and is not itself sold to players.
+
+---
+
+## 4. Indirect Pay2Win Prohibited
+
+A server may not avoid this restriction by using an indirect payment structure.
+
+The following are prohibited if they can lead to a Gameplay Advantage:
+
+* selling gems, coins, credits, points, or tokens for Real Money;
+* selling crate keys or loot boxes for Real Money;
+* selling store vouchers or gift cards redeemable for gameplay benefits;
+* selling paid ranks that include gameplay benefits;
+* selling subscriptions that include gameplay benefits;
+* selling cosmetics bundled with gameplay benefits;
+* allowing paid currency to be traded, redeemed, or converted into gameplay benefits.
+
+---
+
+## 5. Lobby and Non-Gameplay Exceptions
+
+Use of the Software is allowed on servers that sell non-gameplay perks only.
+
+For clarity, `/fly` in a lobby is allowed when the lobby is only a waiting, navigation, hub, or cosmetic area and does not provide access to gameplay resources, progression, combat, economy, competition, ranking, or survival advantages.
+
+The same command may be prohibited if used in survival, factions, skyblock, prison, minigames, RPG, economy, or other gameplay modes where movement provides an advantage.
+
+---
+
+## 6. Modified Versions
+
+You may create and distribute modified versions of the Software, provided that:
+
+1. the modified version remains under this license;
+2. the modified version clearly states that it is modified;
+3. the modified version preserves this license notice;
+4. the modified version does not remove the No-Pay2Win restriction;
+5. the complete corresponding source code is made available under this license when the modified version is distributed.
+
+---
+
+## 7. Distribution
+
+If you distribute the Software or a modified version of the Software, you must:
+
+1. include a copy of this license;
+2. include appropriate copyright notices;
+3. include prominent notices of any modifications you made;
+4. provide the complete corresponding source code;
+5. license the whole distributed work, to the extent it is based on the Software, under this license.
+
+---
+
+## 8. Termination
+
+Your rights under this license terminate automatically if you violate its terms.
+
+This includes, but is not limited to:
+
+* using the Software on a Pay2Win Server;
+* distributing the Software without source code when source code is required;
+* removing license notices;
+* relicensing the Software under incompatible terms;
+* modifying the Software to bypass or remove the No-Pay2Win restriction.
+
+If you stop the violation, remove the Software from any Pay2Win Server, and correct any distribution violation within 30 days after becoming aware of the violation, your rights may be reinstated unless the copyright holder gives written notice that reinstatement is denied due to repeated, intentional, or harmful violations.
+
+---
+
+## 9. No Warranty
+
+The Software is provided "as is," without warranty of any kind.
+
+The copyright holders and contributors are not liable for any damages, server issues, data loss, downtime, plugin conflicts, world corruption, loss of revenue, or other consequences arising from use or inability to use the Software.
+
+---
+
+## 10. No Trademark Permission
+
+This license does not grant permission to use the names, logos, branding, or trademarks of AreaResetter, its authors, or its maintainers, except as necessary to identify the Software truthfully.
+
+---
+
+## 11. Relationship to GPLv3
+
+This license is based on GNU GPLv3 concepts, including copyleft, source availability, modification rights, and redistribution rights.
+
+However, because this license prohibits use on Pay2Win Servers, it contains an additional field-of-use restriction and is therefore not the unmodified GNU GPLv3.
+
+Where this license conflicts with GNU GPLv3, the specific terms of this license control.

@@ -1,0 +1,48 @@
+scheduler:
+  enabled: true   # toggle auto-reset every X time (global interval)
+  hours: 0
+  minutes: 30
+  seconds: 0
+
+reset-on-start: true   # reset all areas when the plugin gets enabled (requires tracked changes)
+
+auto-save:
+  interval: 300  # save tracked changes to disk every N seconds (0 = disabled, only saves on shutdown)
+
+# Note: If you don't understand what this does, just leave it as is.
+performance:
+  max-threads: 4             # thread pool size for async resets
+  max-changes-per-area: -1   # cap tracked changes per area (-1 = unlimited)
+
+  # Caches parsed BlockData objects in memory so they don't get re-parsed from
+  # their string form on every restore call. Speeds up resets at the cost of
+  # a small amount of extra memory. Almost always worth keeping on.
+  cache-block-data: true
+
+  # Snapshots the entire area's block data on startup instead of tracking
+  # individual block changes. Best for small arenas that get heavily modified
+  # (pvp/minigame areas, etc.) — no per-break tracking overhead at all.
+  # For large areas where only a handful of blocks change, leave this OFF and
+  # let the change-tracker do its job instead (way less memory usage).
+  cache-entire-area: false
+
+# Changing any data type will automatically migrate existing data to the new format.
+storage:
+  # Area configuration storage — saves area definitions, positions, and per-area
+  # auto-reset settings (enabled toggle, schedule interval, etc.)
+  # Options:
+  #   yml    (default) — human-readable YAML files in plugins/AreaResetter/areas/
+  #   json             — human-readable JSON files in plugins/AreaResetter/areas/
+  #   mysql            — MySQL via HikariCP (requires configs/mysql.yml)
+  areas:
+    type: yml
+
+  # Block-change tracking storage — temporary data used to restore blocks on reset.
+  # This data is rebuilt automatically when blocks are broken inside areas.
+  # Options:
+  #   binary (default) — compact binary files in plugins/AreaResetter/changes/
+  #                      smallest size, fastest I/O
+  #   json             — human-readable JSON files (useful for debugging)
+  #   yml              — human-readable YAML files
+  changes:
+    type: binary

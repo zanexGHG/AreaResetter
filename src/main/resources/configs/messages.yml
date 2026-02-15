@@ -1,0 +1,43 @@
+prefix: "<gradient:#a8b4e0:#e0a4d8>AR</gradient>"
+
+wand:
+  item-name: "<gradient:#7d708c:#8c708a>Area Wand</gradient>"
+  lore-pos1: "<gray>Left-click to set pos 1"
+  lore-pos2: "<gray>Right-click to set pos 2"
+  received:  "<prefix> <green>Wand received."
+  pos1-set:  "<prefix> <green>Pos 1 set to <white>(<x>, <y>, <z>)</white>."
+  pos2-set:  "<prefix> <green>Pos 2 set to <white>(<x>, <y>, <z>)</white>."
+
+area:
+  loaded:         "<prefix> <green>Loaded <white><count></white> area(s)."
+  created:        "<prefix> <green>Area <white><name></white> created."
+  deleted:        "<prefix> <green>Area <white><name></white> deleted."
+  already-exists: "<prefix> <red>Area already exists."
+  not-found:      "<prefix> <red>Area not found."
+  no-selection:   "<prefix> <red>Select two positions first."
+  set-done:       "<prefix> <green>Set <white><key></white> = <white><value></white> for <white><name></white>."
+  info-header:    "<prefix> <gold>Area <white><name></white>"
+  info-world:     "  <dark_gray>world <gray><world>"
+  info-bounds:    "  <dark_gray>bounds <gray>(<x1>,<y1>,<z1>) → (<x2>,<y2>,<z2>)"
+  info-changes:   "  <dark_gray>tracked changes <gray><count>"
+  info-auto-reset: "  <dark_gray>auto-reset <gray><value>"
+  info-schedule:  "  <dark_gray>schedule <gray><value>"
+  info-max:       "  <dark_gray>max-changes <gray><value>"
+  info-cache:     "  <dark_gray>cache-area <gray><value>"
+  info-tracking:  "  <dark_gray>tracking <gray><value>"
+
+reset:
+  starting-all:   "<prefix> <yellow>Resetting all areas..."
+  starting-one:   "<prefix> <yellow>Resetting <white><name></white>..."
+  done-all:       "<prefix> <green>Reset <white><count></white> area(s) in <white><ms>ms</white>."
+  done-one:       "<prefix> <green>Reset <white><count></white> block(s) in <white><name></white> (<white><ms>ms</white>)."
+  scheduled-done: "<prefix> <green>Scheduled reset done for <white><count></white> area(s)."
+
+list:
+  header: "<prefix> <gold>Areas:"
+  entry:  "  <dark_gray>- <white><name></white> <gray>(<x1>,<y1>,<z1> -> <x2>,<y2>,<z2>)"
+  empty:  "<prefix> <yellow>No areas defined."
+
+command:
+  players-only:  "<prefix> <red>Players only."
+  no-permission: "<prefix> <red>No permission."

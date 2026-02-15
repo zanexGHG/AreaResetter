@@ -1,0 +1,13 @@
+host: localhost
+port: 3306
+database: arearesetter
+username: arearesetter
+password: ''
+
+# Note: HikariCP settings, you can adjust these based on your needs but if you don't know what they do, just leave them as is.
+pool:
+  maximum-pool-size: 10
+  minimum-idle: 2
+  connection-timeout: 30000
+  idle-timeout: 600000
+  max-lifetime: 1800000

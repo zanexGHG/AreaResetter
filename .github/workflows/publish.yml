@@ -1,0 +1,49 @@
+name: Publish Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  packages: write
+  contents: write
+
+jobs:
+  publish:
+    name: Publish & Release
+    runs-on: ubuntu-latest
+    container:
+      image: eclipse-temurin:21-jdk-alpine
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build & Publish
+        id: publish
+        run: |
+          chmod +x gradlew
+          BASE=$(grep '^version=' gradle.properties | cut -d= -f2)
+          SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
+          VERSION="${BASE}.${SHA}"
+          ./gradlew build publish -Pversion="${VERSION}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "TAG=release-${SHA}" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.publish.outputs.TAG }}
+          name: "AreaResetter ${{ steps.publish.outputs.VERSION }}"
+          files: build/libs/AreaResetter-*.jar
+          generate_release_notes: true
+          prerelease: false
+          target_commitish: main
+          fail_on_unmatched_files: true
