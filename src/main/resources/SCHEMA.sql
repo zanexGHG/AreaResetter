@@ -1,6 +1,9 @@
 -- AreaResetter MySQL Schema
--- Run this before setting storage.areas.type: mysql and/or storage.changes.type: mysql
--- The plugin also creates these tables automatically on startup if they don't exist.
+-- Run this before setting storage.areas.type: mysql.
+-- The plugin also creates the table automatically on startup if it does not exist.
+--
+-- Block-change tracking has no MySQL backend; it always uses local files
+-- (storage.changes.type: binary, json or yml).
 
 CREATE DATABASE IF NOT EXISTS arearesetter
     CHARACTER SET utf8mb4
@@ -27,20 +30,4 @@ CREATE TABLE IF NOT EXISTS areas (
     max_changes        INT          DEFAULT NULL          COMMENT 'Change cap override; NULL = use global setting',
     cache_entire_area  TINYINT      DEFAULT NULL          COMMENT '1/0 override for snapshot mode; NULL = use global setting',
     tracking_enabled   TINYINT      NOT NULL DEFAULT 1    COMMENT '1 = track block changes, 0 = freeze tracking'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ---------------------------------------------------------------------------
--- area_block_changes
--- Used when: storage.changes.type: mysql
--- Temporary block-change tracking data used to restore areas on reset.
--- Data is cleared per-area after a reset (unless cache-entire-area is on).
--- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS area_block_changes (
-    area_name  VARCHAR(64)  NOT NULL  COMMENT 'Area name (lower-case)',
-    pos_key    BIGINT       NOT NULL  COMMENT 'Packed (x, y, z) position key',
-    x          INT          NOT NULL,
-    y          INT          NOT NULL,
-    z          INT          NOT NULL,
-    block_data VARCHAR(512) NOT NULL  COMMENT 'Bukkit BlockData string (e.g. minecraft:stone)',
-    PRIMARY KEY (area_name, pos_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

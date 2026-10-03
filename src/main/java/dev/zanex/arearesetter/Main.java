@@ -13,9 +13,9 @@ import dev.zanex.arearesetter.storage.AreaStorageBackend;
 import dev.zanex.arearesetter.storage.StorageBackend;
 import dev.zanex.arearesetter.storage.StorageFactory;
 import dev.zanex.arearesetter.tracking.BlockTracker;
+import dev.zanex.arearesetter.util.Chat;
 import dev.zanex.arearesetter.util.SchedulerBridge;
 import lombok.Getter;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -38,16 +38,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Main extends JavaPlugin {
+    private static final int SHUTDOWN_TIMEOUT_SECONDS = 3;
+
     @Getter private static Main instance;
 
-    private static final MiniMessage MM = MiniMessage.miniMessage();
     private static final AtomicInteger THREAD_COUNT = new AtomicInteger();
 
-    private FileConfiguration pluginConfig;
-
+    @Getter private FileConfiguration pluginConfig;
     @Getter private AreaManager areaManager;
     @Getter private SelectionManager selectionManager;
     @Getter private BlockTracker blockTracker;
+
     private ResetScheduler resetScheduler;
     private ExecutorService executor;
     private StorageBackend changesStorage;
@@ -58,13 +59,14 @@ public final class Main extends JavaPlugin {
     public void onEnable() {
         instance = this;
 
+        Chat.init(this);
         loadConfigs();
 
-        int threads = pluginConfig.getInt("performance.max-threads", 4);
-        executor = Executors.newFixedThreadPool(Math.max(1, threads), r -> {
-            Thread t = new Thread(r, "AreaResetter-" + THREAD_COUNT.incrementAndGet());
-            t.setDaemon(true);
-            return t;
+        int threads = Math.max(1, pluginConfig.getInt("performance.max-threads", 4));
+        executor = Executors.newFixedThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "AreaResetter-" + THREAD_COUNT.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
         });
 
         changesStorage = StorageFactory.createChanges(getDataFolder().toPath().resolve("changes"), executor);
@@ -77,41 +79,26 @@ public final class Main extends JavaPlugin {
         blockTracker = new BlockTracker(areaManager, changesStorage, executor);
         resetScheduler = new ResetScheduler(areaManager, blockTracker);
 
-        areaManager.load().thenRun(() ->
-            blockTracker.load().thenRun(() -> {
-                getServer().sendMessage(Messages.get("area.loaded",
-                        Placeholder.unparsed("count", String.valueOf(areaManager.getAreaNames().size()))));
-
-                if(blockTracker.isCacheEntireArea()) {
-                    areaManager.getAllAreas().forEach(blockTracker::snapshotArea);
-                }
-
-                if(pluginConfig.getBoolean("reset-on-start", true)) {
-                    areaManager.getAllAreas().forEach(a -> blockTracker.resetArea(a));
-                }
-
-                startScheduler();
-            })
-        );
+        areaManager.load().thenRun(() -> blockTracker.load().thenRun(this::onDataLoaded));
 
         getServer().getPluginManager().registerEvents(new WandListener(selectionManager), this);
         getServer().getPluginManager().registerEvents(new BlockListener(blockTracker), this);
 
         AreaResetterCommand handler =
                 new AreaResetterCommand(areaManager, selectionManager, blockTracker, resetScheduler);
-        PluginCommand cmd = getCommand("arearesetter");
-        if(cmd != null) {
-            cmd.setExecutor(handler);
-            cmd.setTabCompleter(handler);
+
+        PluginCommand command = getCommand("arearesetter");
+        if(command != null) {
+            command.setExecutor(handler);
+            command.setTabCompleter(handler);
         }
 
         int autoSaveInterval = pluginConfig.getInt("auto-save.interval", 300);
         if(autoSaveInterval > 0) {
-            autoSaveTask = SchedulerBridge.runAsyncRepeating(this,
-                    () -> blockTracker.save(), autoSaveInterval);
+            autoSaveTask = SchedulerBridge.runAsyncRepeating(this, () -> blockTracker.save(), autoSaveInterval);
         }
 
-        getServer().sendMessage(MM.deserialize(banner(true)));
+        Chat.broadcast(Chat.render(banner(true)));
     }
 
     @Override
@@ -126,25 +113,14 @@ public final class Main extends JavaPlugin {
             SchedulerBridge.cancel(autoSaveTask);
         }
 
-        // Save both before shutting down the executor
-        try {
-            List<CompletableFuture<?>> saves = new ArrayList<>();
-            if(blockTracker != null) {
-                saves.add(blockTracker.save());
-            }
-            if(areaManager != null) {
-                saves.add(areaManager.save());
-            }
-            CompletableFuture.allOf(saves.toArray(new CompletableFuture[0])).join();
-        } catch(Exception e) {
-            getLogger().warning("Error saving on shutdown: " + e.getMessage());
-        }
+        flushToDisk();
 
         if(blockTracker != null) {
             blockTracker.shutdown();
         } else if(changesStorage != null) {
             changesStorage.close();
         }
+
         if(areaStorage != null) {
             areaStorage.close();
         }
@@ -154,21 +130,52 @@ public final class Main extends JavaPlugin {
         if(executor != null && !executor.isShutdown()) {
             executor.shutdown();
             try {
-                executor.awaitTermination(3, TimeUnit.SECONDS);
-            } catch(InterruptedException ignored) {}
+                executor.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch(InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
 
-        getServer().sendMessage(MM.deserialize(banner(false)));
+        Chat.broadcast(Chat.render(banner(false)));
+        Chat.close();
     }
 
-    public FileConfiguration getPluginConfig() {
-        return pluginConfig;
+    private void onDataLoaded() {
+        Chat.broadcast(Messages.get("area.loaded",
+                Placeholder.unparsed("count", String.valueOf(areaManager.getAreaNames().size()))));
+
+        if(blockTracker.isCacheEntireArea()) {
+            areaManager.getAllAreas().forEach(blockTracker::snapshotArea);
+        }
+
+        if(pluginConfig.getBoolean("reset-on-start", true)) {
+            areaManager.getAllAreas().forEach(area -> blockTracker.resetArea(area));
+        }
+
+        startScheduler();
+    }
+
+    /** Both stores have to be flushed before the executor they run on is shut down. */
+    private void flushToDisk() {
+        List<CompletableFuture<?>> saves = new ArrayList<>();
+        if(blockTracker != null) {
+            saves.add(blockTracker.save());
+        }
+        if(areaManager != null) {
+            saves.add(areaManager.save());
+        }
+
+        try {
+            CompletableFuture.allOf(saves.toArray(new CompletableFuture[0])).join();
+        } catch(Exception e) {
+            getLogger().warning("Error saving on shutdown: " + e.getMessage());
+        }
     }
 
     private void loadConfigs() {
-        saveFlat("configs/config.yml",   "config.yml");
+        saveFlat("configs/config.yml", "config.yml");
         saveFlat("configs/messages.yml", "messages.yml");
-        saveFlat("configs/mysql.yml",    "mysql.yml");
+        saveFlat("configs/mysql.yml", "mysql.yml");
 
         pluginConfig = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "config.yml"));
         Messages.load(this);
@@ -179,7 +186,9 @@ public final class Main extends JavaPlugin {
         if(out.exists()) {
             return;
         }
+
         getDataFolder().mkdirs();
+
         try(InputStream in = getResource(resource)) {
             if(in == null) {
                 getLogger().warning("Missing resource: " + resource);
@@ -192,29 +201,27 @@ public final class Main extends JavaPlugin {
     }
 
     private void migrateStorageIfNeeded() {
-        String newAreas = StorageFactory.areasType();
-        String newChanges = StorageFactory.changesType();
-
         Path dataDir = getDataFolder().toPath();
-        Path areasDir = dataDir.resolve("areas");
-        Path changesDir = dataDir.resolve("changes");
+        String areasType = StorageFactory.areasType();
+        String changesType = StorageFactory.changesType();
 
-        if(!newAreas.equals("mysql")) {
-            String oldAreas = detectOldAreasType(areasDir, newAreas);
-            if(oldAreas != null) {
-                migrateAreas(oldAreas, newAreas);
+        if(!areasType.equals("mysql")) {
+            String previous = detectPreviousAreasType(dataDir.resolve("areas"), areasType);
+            if(previous != null) {
+                migrateAreas(previous, areasType, dataDir);
             }
         }
 
-        String oldChanges = detectOldChangesType(changesDir, newChanges);
-        if(oldChanges != null) {
-            migrateChanges(oldChanges, newChanges);
+        String previousChanges = detectPreviousChangesType(dataDir.resolve("changes"), changesType);
+        if(previousChanges != null) {
+            migrateChanges(previousChanges, changesType, dataDir.resolve("changes"));
         }
     }
 
-    private String detectOldAreasType(Path areasDir, String currentType) {
+    private String detectPreviousAreasType(Path areasDir, String currentType) {
         boolean hasJson = hasFiles(areasDir, ".json");
         boolean hasYml = hasFiles(areasDir, ".area");
+
         if(currentType.equals("json") && !hasJson && hasYml) {
             return "yml";
         }
@@ -224,104 +231,94 @@ public final class Main extends JavaPlugin {
         return null;
     }
 
-    private String detectOldChangesType(Path changesDir, String currentType) {
+    private String detectPreviousChangesType(Path changesDir, String currentType) {
         boolean hasJson = hasFiles(changesDir, ".json");
         boolean hasYml = hasFiles(changesDir, ".yml");
-        boolean hasBin = hasFiles(changesDir, ".area");
-        if(currentType.equals("binary") && !hasBin) {
-            if(hasJson) return "json";
-            if(hasYml) return "yml";
+        boolean hasBinary = hasFiles(changesDir, ".area");
+
+        if(currentType.equals("binary") && !hasBinary) {
+            return hasJson ? "json" : hasYml ? "yml" : null;
         }
         if(currentType.equals("json") && !hasJson) {
-            if(hasBin) return "binary";
-            if(hasYml) return "yml";
+            return hasBinary ? "binary" : hasYml ? "yml" : null;
         }
         if(currentType.equals("yml") && !hasYml) {
-            if(hasBin) return "binary";
-            if(hasJson) return "json";
+            return hasBinary ? "binary" : hasJson ? "json" : null;
         }
         return null;
     }
 
-    private boolean hasFiles(Path dir, String ext) {
-        File[] files = dir.toFile().listFiles((d, n) -> n.endsWith(ext));
+    private boolean hasFiles(Path dir, String extension) {
+        File[] files = dir.toFile().listFiles((parent, name) -> name.endsWith(extension));
         return files != null && files.length > 0;
     }
 
-    private void migrateAreas(String oldType, String newType) {
-        getLogger().info("Migrating area storage: " + oldType + " -> " + newType);
+    private void migrateAreas(String from, String to, Path dataDir) {
+        getLogger().info("Migrating area storage: " + from + " -> " + to);
 
-        Path dataDir = getDataFolder().toPath();
-        AreaStorageBackend oldStorage = StorageFactory.createAreasOfType(oldType, dataDir, Runnable::run);
+        AreaStorageBackend source = StorageFactory.createAreasOfType(from, dataDir, Runnable::run);
         try {
-            List<Area> areas = oldStorage.loadAreas().join();
+            List<Area> areas = source.loadAreas().join();
             if(areas.isEmpty()) {
                 getLogger().info("No areas found in old format, skipping migration.");
                 return;
             }
 
             areaStorage.saveAreas(areas).join();
-            getLogger().info("Migrated " + areas.size() + " area(s): " + oldType + " -> " + newType + ".");
+            getLogger().info("Migrated " + areas.size() + " area(s): " + from + " -> " + to + ".");
 
-            if(!oldType.equals("mysql")) {
-                deleteAreaFiles(oldType, dataDir);
-            }
+            deleteFiles(dataDir.resolve("areas"), from.equals("json") ? ".json" : ".area");
         } catch(Exception e) {
             getLogger().warning("Area migration failed: " + e.getMessage());
         } finally {
-            oldStorage.close();
+            source.close();
         }
     }
 
-    private void migrateChanges(String oldType, String newType) {
-        getLogger().info("Migrating changes storage: " + oldType + " -> " + newType);
+    private void migrateChanges(String from, String to, Path changesDir) {
+        getLogger().info("Migrating changes storage: " + from + " -> " + to);
 
-        Path changesDir = getDataFolder().toPath().resolve("changes");
-        StorageBackend oldStorage = StorageFactory.createChangesOfType(oldType, changesDir, Runnable::run);
+        StorageBackend source = StorageFactory.createChangesOfType(from, changesDir, Runnable::run);
         try {
-            Map<String, Map<Long, BlockChange>> all = oldStorage.loadAllChanges().join();
+            Map<String, Map<Long, BlockChange>> all = source.loadAllChanges().join();
             if(all.isEmpty()) {
                 getLogger().info("No changes found in old format, skipping migration.");
                 return;
             }
 
-            int total = all.values().stream().mapToInt(Map::size).sum();
+            int blocks = all.values().stream().mapToInt(Map::size).sum();
             CompletableFuture<?>[] saves = all.entrySet().stream()
-                    .map(e -> changesStorage.saveChanges(e.getKey(), e.getValue()))
+                    .map(entry -> changesStorage.saveChanges(entry.getKey(), entry.getValue()))
                     .toArray(CompletableFuture[]::new);
 
             CompletableFuture.allOf(saves).join();
-            getLogger().info("Migrated " + all.size() + " area(s) (" + total + " blocks) changes: "
-                    + oldType + " -> " + newType + ".");
-            deleteChangesFiles(oldType, changesDir);
+            getLogger().info("Migrated " + all.size() + " area(s) (" + blocks + " blocks) changes: "
+                    + from + " -> " + to + ".");
+
+            deleteFiles(changesDir, changesExtension(from));
         } catch(Exception e) {
             getLogger().warning("Changes migration failed: " + e.getMessage());
         } finally {
-            oldStorage.close();
+            source.close();
         }
     }
 
-    private void deleteAreaFiles(String type, Path dataDir) {
-        String ext = type.equals("json") ? ".json" : ".area";
-        File[] files = dataDir.resolve("areas").toFile().listFiles((d, n) -> n.endsWith(ext));
-        if(files != null) {
-            for(File f : files) {
-                f.delete();
-            }
+    private static String changesExtension(String type) {
+        if(type.equals("json")) {
+            return ".json";
         }
+        return type.equals("yml") ? ".yml" : ".area";
     }
 
-    private void deleteChangesFiles(String type, Path changesDir) {
-        String ext = switch(type) {
-            case "json" -> ".json";
-            case "yml" -> ".yml";
-            default -> ".area";
-        };
+    private void deleteFiles(Path dir, String extension) {
+        File[] files = dir.toFile().listFiles((parent, name) -> name.endsWith(extension));
+        if(files == null) {
+            return;
+        }
 
-        File[] files = changesDir.toFile().listFiles((d, n) -> n.endsWith(ext));
-        if(files != null) {
-            for(File f : files) {
-                f.delete();
+        for(File file : files) {
+            if(!file.delete()) {
+                getLogger().warning("Could not delete migrated file: " + file.getName());
             }
         }
     }
@@ -332,16 +329,16 @@ public final class Main extends JavaPlugin {
         }
 
         resetScheduler.start(
-            pluginConfig.getInt("scheduler.hours",   0),
-            pluginConfig.getInt("scheduler.seconds", 0),
-            pluginConfig.getInt("scheduler.minutes", 30)
+                pluginConfig.getInt("scheduler.hours", 0),
+                pluginConfig.getInt("scheduler.minutes", 30),
+                pluginConfig.getInt("scheduler.seconds", 0)
         );
     }
 
-    private String banner(boolean enable) {
-        String ver   = getDescription().getVersion();
-        String state = enable ? "<green>enabled" : "<red>disabled";
-        String arrow = enable ? "<green>▲" : "<red>▼";
-        return arrow + " <gradient:#a8b4e0:#e0a4d8><b>AreaResetter</b></gradient> <dark_gray>v" + ver + " <dark_gray>— " + state;
+    private String banner(boolean enabled) {
+        return (enabled ? "<green>▲" : "<red>▼")
+                + " <gradient:#a8b4e0:#e0a4d8><b>AreaResetter</b></gradient>"
+                + " <dark_gray>v" + getDescription().getVersion()
+                + " <dark_gray>— " + (enabled ? "<green>enabled" : "<red>disabled");
     }
 }

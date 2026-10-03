@@ -11,8 +11,12 @@ import java.io.File;
 
 public final class Messages {
     private static final MiniMessage MM = MiniMessage.miniMessage();
+
     private static YamlConfiguration config;
     private static TagResolver prefixResolver;
+
+    private Messages() {
+    }
 
     public static void load(Plugin plugin) {
         config = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "messages.yml"));
@@ -23,16 +27,11 @@ public final class Messages {
 
     public static Component get(String key, TagResolver... resolvers) {
         String raw = config.getString(key, "<red>! <gray>Missing key: <white>" + key);
+
         TagResolver[] all = new TagResolver[resolvers.length + 1];
         all[0] = prefixResolver;
-
         System.arraycopy(resolvers, 0, all, 1, resolvers.length);
-        return MM.deserialize(raw, all);
-    }
 
-    public static Component get(String key) {
-        return MM.deserialize(
-                config.getString(key, "<red>! <gray>Missing key: <white>" + key),
-                prefixResolver);
+        return MM.deserialize(raw, all);
     }
 }

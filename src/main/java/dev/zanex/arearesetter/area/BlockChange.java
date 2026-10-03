@@ -2,7 +2,34 @@ package dev.zanex.arearesetter.area;
 
 import com.google.gson.JsonObject;
 
-public record BlockChange(int x, int y, int z, String blockData) {
+public final class BlockChange {
+    private final int x;
+    private final int y;
+    private final int z;
+    private final String blockData;
+
+    public BlockChange(int x, int y, int z, String blockData) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.blockData = blockData;
+    }
+
+    public int x() {
+        return x;
+    }
+
+    public int y() {
+        return y;
+    }
+
+    public int z() {
+        return z;
+    }
+
+    public String blockData() {
+        return blockData;
+    }
 
     public JsonObject toJson() {
         JsonObject json = new JsonObject();

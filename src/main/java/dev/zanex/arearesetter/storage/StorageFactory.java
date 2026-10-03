@@ -13,9 +13,10 @@ import java.nio.file.Path;
 import java.util.concurrent.Executor;
 
 public final class StorageFactory {
-    private StorageFactory() {}
+    private static MySQLPool sharedPool;
 
-    private static MySQLPool sharedPool = null;
+    private StorageFactory() {
+    }
 
     public static StorageBackend createChanges(Path changesDir, Executor executor) {
         return createChangesOfType(changesType(), changesDir, executor);
@@ -26,25 +27,31 @@ public final class StorageFactory {
     }
 
     public static StorageBackend createChangesOfType(String type, Path changesDir, Executor executor) {
-        return switch(type) {
-            case "json" -> new JsonChangesStorage(changesDir, executor);
-            case "yml" -> new YmlChangesStorage(changesDir, executor);
-            default -> new BinaryChangesStorage(changesDir, executor);
-        };
+        switch(type) {
+            case "json":
+                return new JsonChangesStorage(changesDir, executor);
+            case "yml":
+                return new YmlChangesStorage(changesDir, executor);
+            default:
+                return new BinaryChangesStorage(changesDir, executor);
+        }
     }
 
     public static AreaStorageBackend createAreasOfType(String type, Path dataDir, Executor executor) {
-        return switch(type) {
-            case "mysql" -> {
-                if(!mysqlAvailable()) {
-                    warnNoHikari("yml (areas)");
-                    yield new YmlAreaStorage(dataDir, executor);
+        switch(type) {
+            case "mysql":
+                if(mysqlAvailable()) {
+                    return new MySQLAreaStorage(getOrCreatePool(), executor);
                 }
-                yield new MySQLAreaStorage(getOrCreatePool(), executor);
-            }
-            case "json" -> new JsonAreaStorage(dataDir, executor);
-            default -> new YmlAreaStorage(dataDir, executor);
-        };
+
+                Main.getInstance().getLogger().warning(
+                        "HikariCP not found - MySQL unavailable, falling back to yml for areas.");
+                return new YmlAreaStorage(dataDir, executor);
+            case "json":
+                return new JsonAreaStorage(dataDir, executor);
+            default:
+                return new YmlAreaStorage(dataDir, executor);
+        }
     }
 
     public static String areasType() {
@@ -78,11 +85,5 @@ public final class StorageFactory {
         } catch(ClassNotFoundException e) {
             return false;
         }
-    }
-
-    private static void warnNoHikari(String fallback) {
-        Main.getInstance().getLogger().warning(
-                "HikariCP not found — MySQL unavailable. Falling back to " + fallback + ". " +
-                "Run Paper or shade HikariCP to enable MySQL.");
     }
 }

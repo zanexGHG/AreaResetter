@@ -76,12 +76,13 @@ public final class Area {
     }
 
     public boolean contains(Location location) {
-        if(!Objects.equals(location.getWorld().getUID(), worldUuid)) {
-            return false;
-        }
+        return contains(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
+    }
 
-        int x = location.getBlockX(), y = location.getBlockY(), z = location.getBlockZ();
-        return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+    /** Coordinate overload, so hot event paths need not build a {@link Location}. */
+    public boolean contains(World world, int x, int y, int z) {
+        return world != null && worldUuid.equals(world.getUID())
+                && x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
     }
 
     public long volume() {

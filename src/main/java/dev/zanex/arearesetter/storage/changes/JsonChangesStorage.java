@@ -11,7 +11,6 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Human-readable JSON file storage for block-change tracking data. */
 public final class JsonChangesStorage implements StorageBackend {
     private final Path dir;
     private final Executor executor;
@@ -78,7 +77,7 @@ public final class JsonChangesStorage implements StorageBackend {
     private Map<Long, BlockChange> readJson(Path file) {
         Map<Long, BlockChange> map = new HashMap<>();
         try(Reader r = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
-            JsonObject root = JsonParser.parseReader(r).getAsJsonObject();
+            JsonObject root = new JsonParser().parse(r).getAsJsonObject();
             for(JsonElement el : root.getAsJsonArray("changes")) {
                 BlockChange c = BlockChange.fromJson(el.getAsJsonObject());
                 map.put(posKey(c.x(), c.y(), c.z()), c);

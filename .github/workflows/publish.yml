@@ -27,7 +27,7 @@ jobs:
         id: publish
         run: |
           chmod +x gradlew
-          BASE=$(grep '^version=' gradle.properties | cut -d= -f2)
+          BASE=$(./gradlew -q properties --property version | awk '/^version:/ {print $2}')
           SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
           VERSION="${BASE}.${SHA}"
           ./gradlew build publish -Pversion="${VERSION}"

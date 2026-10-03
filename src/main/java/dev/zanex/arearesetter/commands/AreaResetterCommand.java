@@ -8,45 +8,52 @@ import dev.zanex.arearesetter.scheduler.ResetScheduler;
 import dev.zanex.arearesetter.selection.SelectionManager;
 import dev.zanex.arearesetter.storage.StorageFactory;
 import dev.zanex.arearesetter.tracking.BlockTracker;
+import dev.zanex.arearesetter.util.Chat;
 import dev.zanex.arearesetter.util.ParticleUtil;
 import dev.zanex.arearesetter.util.SchedulerBridge;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Color;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.plugin.PluginDescriptionFile;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemFlag;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.PluginDescriptionFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.jspecify.annotations.NonNull;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.util.stream.Stream;
 
 public final class AreaResetterCommand implements CommandExecutor, TabCompleter {
-    private static final MiniMessage MM = MiniMessage.miniMessage();
-    private static final List<String> SET_KEYS = List.of("auto-reset", "schedule", "max-changes", "cache-area", "tracking");
+    private static final List<String> SUBCOMMANDS = Arrays.asList(
+            "wand", "create", "delete", "reset", "list", "set", "info", "edit", "save", "debug", "highlight");
+
+    private static final List<String> AREA_ARG_SUBCOMMANDS = Arrays.asList(
+            "reset", "delete", "info", "set", "highlight", "edit", "save");
+
+    private static final List<String> SET_KEYS = Arrays.asList(
+            "auto-reset", "schedule", "max-changes", "cache-area", "tracking");
 
     private static final String GRAD = "<gradient:#a8b4e0:#e0a4d8>";
     private static final String GRAD_R = "<gradient:#e0a4d8:#a8b4e0>";
 
-    private static final Color PARTICLE_C1 = Color.fromRGB(0xa8, 0xb4, 0xe0);
-    private static final Color PARTICLE_C2 = Color.fromRGB(0xe0, 0xa4, 0xd8);
+    private static final Color PARTICLE_FROM = Color.fromRGB(0xa8, 0xb4, 0xe0);
+    private static final Color PARTICLE_TO = Color.fromRGB(0xe0, 0xa4, 0xd8);
+
+    private static final long OVERLAY_PERIOD_TICKS = 20L;
+    private static final long HIGHLIGHT_PERIOD_TICKS = 5L;
+    private static final long BYTES_PER_MB = 1024L * 1024L;
 
     private final AreaManager areaManager;
     private final SelectionManager selectionManager;
@@ -54,11 +61,10 @@ public final class AreaResetterCommand implements CommandExecutor, TabCompleter 
     private final ResetScheduler resetScheduler;
 
     private final Map<UUID, Object> debugTasks = new ConcurrentHashMap<>();
-    private final Map<UUID, List<Object>> highlightTasks = new ConcurrentHashMap<>();
-    private final Map<UUID, String> editingSessions = new ConcurrentHashMap<>();
+    private final Map<UUID, Object> highlightTasks = new ConcurrentHashMap<>();
 
     public AreaResetterCommand(AreaManager areaManager, SelectionManager selectionManager,
-                                BlockTracker blockTracker, ResetScheduler resetScheduler) {
+                               BlockTracker blockTracker, ResetScheduler resetScheduler) {
         this.areaManager = areaManager;
         this.selectionManager = selectionManager;
         this.blockTracker = blockTracker;
@@ -73,234 +79,245 @@ public final class AreaResetterCommand implements CommandExecutor, TabCompleter 
             return true;
         }
 
-        if(args[0].equalsIgnoreCase("info") && args.length == 1) {
+        String sub = args[0].toLowerCase();
+
+        // Bare /ar info is the plugin banner; /ar info <name> is the area detail view.
+        if(sub.equals("info") && args.length == 1) {
             sendPluginInfo(sender);
             return true;
         }
 
-        switch(args[0].toLowerCase()) {
-            case "wand" -> { if(checkPerm(sender, "arearesetter.wand")) handleWand(sender); }
-            case "create" -> { if(checkPerm(sender, "arearesetter.create")) handleCreate(sender, args); }
-            case "delete" -> { if(checkPerm(sender, "arearesetter.delete")) handleDelete(sender, args); }
-            case "reset" -> { if(checkPerm(sender, "arearesetter.reset")) handleReset(sender, args); }
-            case "list" -> { if(checkPerm(sender, "arearesetter.list")) handleList(sender); }
-            case "set" -> { if(checkPerm(sender, "arearesetter.set")) handleSet(sender, args); }
-            case "info" -> { if(checkPerm(sender, "arearesetter.info")) handleInfo(sender, args); }
-            case "edit" -> { if(checkPerm(sender, "arearesetter.edit")) handleEdit(sender, args); }
-            case "save" -> { if(checkPerm(sender, "arearesetter.edit")) handleSave(sender, args); }
-            case "debug" -> { if(checkPerm(sender, "arearesetter.debug")) handleDebug(sender); }
-            case "highlight" -> { if(checkPerm(sender, "arearesetter.highlight")) handleHighlight(sender, args); }
-            default -> sendHelp(sender);
+        if(!SUBCOMMANDS.contains(sub)) {
+            sendHelp(sender);
+            return true;
+        }
+
+        // /ar save shares the edit permission because it only commits an edit session.
+        String permission = "arearesetter." + (sub.equals("save") ? "edit" : sub);
+        if(!sender.hasPermission(permission)) {
+            Chat.send(sender, Messages.get("command.no-permission"));
+            return true;
+        }
+
+        switch(sub) {
+            case "wand":      handleWand(sender); break;
+            case "create":    handleCreate(sender, args); break;
+            case "delete":    handleDelete(sender, args); break;
+            case "reset":     handleReset(sender, args); break;
+            case "list":      handleList(sender); break;
+            case "set":       handleSet(sender, args); break;
+            case "info":      handleInfo(sender, args); break;
+            case "edit":      handleEdit(sender, args); break;
+            case "save":      handleSave(sender, args); break;
+            case "debug":     handleDebug(sender); break;
+            case "highlight": handleHighlight(sender, args); break;
+            default:          sendHelp(sender); break;
         }
 
         return true;
     }
 
     @Override
-    public @NonNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NonNull [] args) {
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String label, @NotNull String[] args) {
         if(args.length <= 1) {
-            return Stream.of("wand","create","delete","reset","list","set","info","edit","save","debug","highlight")
-                    .filter(s -> args.length == 0 || s.startsWith(args[0].toLowerCase()))
-                    .toList();
+            return startingWith(SUBCOMMANDS, args.length == 0 ? "" : args[0]);
         }
 
-        if(args.length == 2) {
-            return switch(args[0].toLowerCase()) {
-                case "reset","delete","info","set","highlight","edit","save" ->
-                        areaManager.getAreaNames().stream()
-                                .filter(s -> s.startsWith(args[1].toLowerCase()))
-                                .toList();
-                default -> List.of();
-            };
+        String sub = args[0].toLowerCase();
+
+        if(args.length == 2 && AREA_ARG_SUBCOMMANDS.contains(sub)) {
+            return startingWith(areaManager.getAreaNames(), args[1]);
         }
 
-        if(args.length == 3 && args[0].equalsIgnoreCase("set")) {
-            return SET_KEYS.stream()
-                    .filter(k -> k.startsWith(args[2].toLowerCase()))
-                    .toList();
+        if(sub.equals("set")) {
+            if(args.length == 3) {
+                return startingWith(SET_KEYS, args[2]);
+            }
+            if(args.length == 4) {
+                return startingWith(valueSuggestions(args[2].toLowerCase()), args[3]);
+            }
         }
 
-        if(args.length == 4 && args[0].equalsIgnoreCase("set")) {
-            return switch(args[2].toLowerCase()) {
-                case "auto-reset","cache-area","tracking" -> List.of("true","false");
-                case "schedule" -> List.of("0","30","60","300","600","3600");
-                case "max-changes" -> List.of("-1","100","500","1000","5000");
-                default -> List.of();
-            };
+        return Collections.emptyList();
+    }
+
+    private static List<String> valueSuggestions(String key) {
+        switch(key) {
+            case "auto-reset":
+            case "cache-area":
+            case "tracking":
+                return Arrays.asList("true", "false");
+            case "schedule":
+                return Arrays.asList("0", "30", "60", "300", "600", "3600");
+            case "max-changes":
+                return Arrays.asList("-1", "100", "500", "1000", "5000");
+            default:
+                return Collections.emptyList();
+        }
+    }
+
+    private static List<String> startingWith(Collection<String> options, String prefix) {
+        String lower = prefix.toLowerCase();
+        List<String> matches = new ArrayList<>();
+
+        for(String option : options) {
+            if(option.startsWith(lower)) {
+                matches.add(option);
+            }
         }
 
-        return List.of();
+        return matches;
     }
 
     private void handleWand(CommandSender sender) {
-        if(!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.get("command.players-only"));
+        Player player = asPlayer(sender);
+        if(player == null) {
             return;
         }
 
-        ItemStack wand = new ItemStack(Material.STICK);
-        wand.editMeta(meta -> {
-            meta.displayName(Messages.get("wand.item-name"));
-            meta.lore(List.of(Messages.get("wand.lore-pos1"), Messages.get("wand.lore-pos2")));
-            meta.addEnchant(Enchantment.UNBREAKING, 1, true);
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-        });
-
-        selectionManager.markAsWand(wand);
-        player.getInventory().addItem(wand);
-        player.sendMessage(Messages.get("wand.received"));
+        player.getInventory().addItem(selectionManager.createWand());
+        Chat.send(player, Messages.get("wand.received"));
     }
 
     private void handleCreate(CommandSender sender, String[] args) {
-        if(!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.get("command.players-only"));
+        Player player = asPlayer(sender);
+        if(player == null) {
             return;
         }
 
         if(args.length < 2) {
-            player.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar create <yellow><name>"));
+            Chat.send(player, "<yellow>! <gray>Usage: <aqua>/ar create <yellow><name>");
             return;
         }
 
         String name = args[1];
         if(areaManager.exists(name)) {
-            player.sendMessage(Messages.get("area.already-exists"));
+            Chat.send(player, Messages.get("area.already-exists"));
             return;
         }
 
-        if(!selectionManager.hasCompleteSelection(player.getUniqueId())) {
-            player.sendMessage(Messages.get("area.no-selection"));
+        SelectionManager.Selection selection = requireSelection(player);
+        if(selection == null) {
             return;
         }
 
-        SelectionManager.Selection sel = selectionManager.getSelection(player.getUniqueId());
-        areaManager.addArea(new Area(name, sel.getPos1(), sel.getPos2()));
+        areaManager.addArea(new Area(name, selection.getPos1(), selection.getPos2()));
         selectionManager.clearSelection(player.getUniqueId());
 
-        player.sendMessage(Messages.get("area.created", Placeholder.unparsed("name", name)));
+        Chat.send(player, Messages.get("area.created", Placeholder.unparsed("name", name)));
     }
 
     private void handleDelete(CommandSender sender, String[] args) {
-        if(args.length < 2) {
-            sender.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar delete <yellow><name>"));
+        Area area = requireArea(sender, args, "delete");
+        if(area == null) {
             return;
         }
 
-        String name = args[1];
-        if(!areaManager.exists(name)) {
-            sender.sendMessage(Messages.get("area.not-found"));
-            return;
-        }
-
+        String name = area.getName();
         resetScheduler.unscheduleArea(name);
         areaManager.removeArea(name);
         blockTracker.clearChanges(name);
-        sender.sendMessage(Messages.get("area.deleted", Placeholder.unparsed("name", name)));
+
+        Chat.send(sender, Messages.get("area.deleted", Placeholder.unparsed("name", name)));
     }
 
     private void handleReset(CommandSender sender, String[] args) {
-        if(args.length < 2) {
-            sender.sendMessage(Messages.get("reset.starting-all"));
+        long start = System.currentTimeMillis();
 
-            long start = System.currentTimeMillis();
+        if(args.length < 2) {
+            Chat.send(sender, Messages.get("reset.starting-all"));
+
             int count = 0;
             for(Area area : areaManager.getAllAreas()) {
                 blockTracker.resetArea(area);
                 count++;
             }
 
-            sender.sendMessage(Messages.get("reset.done-all",
+            Chat.send(sender, Messages.get("reset.done-all",
                     Placeholder.unparsed("count", String.valueOf(count)),
                     Placeholder.unparsed("ms", String.valueOf(System.currentTimeMillis() - start))));
             return;
         }
 
-        String name = args[1];
-        Area area = areaManager.getArea(name);
+        Area area = requireArea(sender, args, "reset");
         if(area == null) {
-            sender.sendMessage(Messages.get("area.not-found"));
             return;
         }
 
-        sender.sendMessage(Messages.get("reset.starting-one", Placeholder.unparsed("name", name)));
+        String name = area.getName();
+        Chat.send(sender, Messages.get("reset.starting-one", Placeholder.unparsed("name", name)));
 
-        long start = System.currentTimeMillis();
-        blockTracker.resetArea(area).thenAccept(blockCount ->
-                sender.sendMessage(Messages.get("reset.done-one",
-                        Placeholder.unparsed("count", String.valueOf(blockCount)),
+        blockTracker.resetArea(area).thenAccept(blocks ->
+                Chat.send(sender, Messages.get("reset.done-one",
+                        Placeholder.unparsed("count", String.valueOf(blocks)),
                         Placeholder.unparsed("name", name),
                         Placeholder.unparsed("ms", String.valueOf(System.currentTimeMillis() - start)))));
     }
 
     private void handleSet(CommandSender sender, String[] args) {
         if(args.length < 4) {
-            sender.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar set <yellow><name> <key> <value>"));
+            Chat.send(sender, "<yellow>! <gray>Usage: <aqua>/ar set <yellow><name> <key> <value>");
             return;
         }
 
-        String name = args[1];
-        Area area = areaManager.getArea(name);
+        Area area = requireArea(sender, args, "set");
         if(area == null) {
-            sender.sendMessage(Messages.get("area.not-found"));
             return;
         }
 
         String key = args[2].toLowerCase();
         String value = args[3].toLowerCase();
+
         switch(key) {
-            case "auto-reset" -> {
+            case "auto-reset":
                 area.setAutoResetEnabled(Boolean.parseBoolean(value));
                 resetScheduler.scheduleArea(area);
-            }
-            case "schedule" -> {
-                Integer v = value.equals("off") || value.equals("0") ? null : parseIntSafe(value);
-                area.setScheduleSeconds(v);
+                break;
+            case "schedule":
+                area.setScheduleSeconds(value.equals("off") || value.equals("0") ? null : parseIntOrNull(value));
                 resetScheduler.scheduleArea(area);
-            }
-            case "max-changes" -> area.setMaxChanges(value.equals("-1") ? null : parseIntSafe(value));
-            case "cache-area" -> area.setCacheEntireArea(Boolean.parseBoolean(value));
-            case "tracking" -> area.setTrackingEnabled(Boolean.parseBoolean(value));
-            default -> {
-                sender.sendMessage(MM.deserialize("<red>! <gray>Unknown key. Valid: <white>" + String.join(", ", SET_KEYS)));
+                break;
+            case "max-changes":
+                area.setMaxChanges(value.equals("-1") ? null : parseIntOrNull(value));
+                break;
+            case "cache-area":
+                area.setCacheEntireArea(Boolean.parseBoolean(value));
+                break;
+            case "tracking":
+                area.setTrackingEnabled(Boolean.parseBoolean(value));
+                break;
+            default:
+                Chat.send(sender, "<red>! <gray>Unknown key. Valid: <white>" + String.join(", ", SET_KEYS));
                 return;
-            }
         }
 
         areaManager.save();
-        sender.sendMessage(Messages.get("area.set-done",
+        Chat.send(sender, Messages.get("area.set-done",
                 Placeholder.unparsed("key", key),
                 Placeholder.unparsed("value", value),
-                Placeholder.unparsed("name", name)));
+                Placeholder.unparsed("name", area.getName())));
     }
 
     private void handleInfo(CommandSender sender, String[] args) {
-        if(args.length < 2) {
-            sender.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar info <yellow><name>"));
-            return;
+        Area area = requireArea(sender, args, "info");
+        if(area != null) {
+            sendAreaInfo(sender, area);
         }
-
-        String name = args[1];
-        Area area = areaManager.getArea(name);
-        if(area == null) {
-            sender.sendMessage(Messages.get("area.not-found"));
-            return;
-        }
-
-        sendAreaInfo(sender, area);
     }
 
     private void handleList(CommandSender sender) {
         Collection<String> names = areaManager.getAreaNames();
         if(names.isEmpty()) {
-            sender.sendMessage(Messages.get("list.empty"));
+            Chat.send(sender, Messages.get("list.empty"));
             return;
         }
 
-        sender.sendMessage(Messages.get("list.header"));
+        Chat.send(sender, Messages.get("list.header"));
 
         for(String name : names) {
             Area area = areaManager.getArea(name);
-            sender.sendMessage(Messages.get("list.entry",
+            Chat.send(sender, Messages.get("list.entry",
                     Placeholder.unparsed("name", name),
                     Placeholder.unparsed("x1", String.valueOf(area.getMinX())),
                     Placeholder.unparsed("y1", String.valueOf(area.getMinY())),
@@ -312,224 +329,180 @@ public final class AreaResetterCommand implements CommandExecutor, TabCompleter 
     }
 
     private void handleEdit(CommandSender sender, String[] args) {
-        if(!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.get("command.players-only"));
+        Player player = asPlayer(sender);
+        if(player == null) {
             return;
         }
 
-        if(args.length < 2) {
-            player.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar edit <yellow><name>"));
-            return;
-        }
-
-        String name = args[1].toLowerCase();
-        Area area = areaManager.getArea(name);
+        Area area = requireArea(player, args, "edit");
         if(area == null) {
-            player.sendMessage(Messages.get("area.not-found"));
             return;
         }
 
-        World world = area.getWorld();
+        World world = requireWorld(player, area);
         if(world == null) {
-            player.sendMessage(MM.deserialize("<red>! <gray>Area world is not loaded."));
             return;
         }
 
-        selectionManager.setPos1(player.getUniqueId(), new Location(world, area.getMinX(), area.getMinY(), area.getMinZ()));
-        selectionManager.setPos2(player.getUniqueId(), new Location(world, area.getMaxX(), area.getMaxY(), area.getMaxZ()));
+        selectionManager.setPos1(player.getUniqueId(),
+                new Location(world, area.getMinX(), area.getMinY(), area.getMinZ()));
+        selectionManager.setPos2(player.getUniqueId(),
+                new Location(world, area.getMaxX(), area.getMaxY(), area.getMaxZ()));
         selectionManager.startParticles(player);
 
-        ItemStack wand = new ItemStack(Material.STICK);
-        wand.editMeta(meta -> {
-            meta.displayName(Messages.get("wand.item-name"));
-            meta.lore(List.of(Messages.get("wand.lore-pos1"), Messages.get("wand.lore-pos2")));
-            meta.addEnchant(Enchantment.UNBREAKING, 1, true);
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-        });
+        player.getInventory().addItem(selectionManager.createWand());
 
-        selectionManager.markAsWand(wand);
-        player.getInventory().addItem(wand);
-
-        editingSessions.put(player.getUniqueId(), name);
-        player.sendMessage(MM.deserialize("<#a8b4e0>! <gray>Editing <white>" + area.getName() + "<gray>. Reselect bounds then run <white>/ar save " + area.getName()));
+        Chat.send(player, "<#a8b4e0>! <gray>Editing <white>" + area.getName()
+                + "<gray>. Reselect bounds then run <white>/ar save " + area.getName());
     }
 
     private void handleSave(CommandSender sender, String[] args) {
-        if(!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.get("command.players-only"));
+        Player player = asPlayer(sender);
+        if(player == null) {
             return;
         }
 
-        if(args.length < 2) {
-            player.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar save <yellow><name>"));
-            return;
-        }
-
-        String name = args[1].toLowerCase();
-        Area old = areaManager.getArea(name);
+        Area old = requireArea(player, args, "save");
         if(old == null) {
-            player.sendMessage(Messages.get("area.not-found"));
             return;
         }
 
-        if(!selectionManager.hasCompleteSelection(player.getUniqueId())) {
-            player.sendMessage(Messages.get("area.no-selection"));
+        SelectionManager.Selection selection = requireSelection(player);
+        if(selection == null) {
             return;
         }
 
-        SelectionManager.Selection sel = selectionManager.getSelection(player.getUniqueId());
-        Area updated = new Area(old.getName(), sel.getPos1(), sel.getPos2());
+        Area updated = new Area(old.getName(), selection.getPos1(), selection.getPos2());
         updated.setAutoResetEnabled(old.isAutoResetEnabled());
         updated.setScheduleSeconds(old.getScheduleSeconds());
         updated.setMaxChanges(old.getMaxChanges());
         updated.setCacheEntireArea(old.getCacheEntireArea());
         updated.setTrackingEnabled(old.isTrackingEnabled());
 
-        resetScheduler.unscheduleArea(name);
+        resetScheduler.unscheduleArea(old.getName());
         areaManager.replaceArea(updated);
-        blockTracker.clearChanges(name);
+        blockTracker.clearChanges(old.getName());
         resetScheduler.scheduleArea(updated);
 
         selectionManager.clearSelection(player.getUniqueId());
-        editingSessions.remove(player.getUniqueId());
 
-        player.sendMessage(MM.deserialize("<green>> <gray>Area <white>" + old.getName() + "<gray> bounds updated."));
+        Chat.send(player, "<green>> <gray>Area <white>" + old.getName() + "<gray> bounds updated.");
         sendAreaInfo(player, updated);
     }
 
     private void handleDebug(CommandSender sender) {
-        if(!(sender instanceof Player player)) {
-            sendDebugChat(sender);
+        Player player = sender instanceof Player ? (Player) sender : null;
+
+        if(player != null && debugTasks.containsKey(player.getUniqueId())) {
+            SchedulerBridge.cancel(debugTasks.remove(player.getUniqueId()));
+            Chat.send(player, "<red>! <gray>Debug overlay stopped.");
+            return;
+        }
+
+        sendDebugReport(sender);
+
+        if(player == null) {
             return;
         }
 
         UUID uuid = player.getUniqueId();
-        if(debugTasks.containsKey(uuid)) {
-            SchedulerBridge.cancel(debugTasks.remove(uuid));
-            player.sendMessage(MM.deserialize("<red>! <gray>Debug overlay stopped."));
-            return;
-        }
-
-        sendDebugChat(sender);
-
-        Object task = SchedulerBridge.runEntityRepeating(Main.getInstance(), player, () -> {
-            Runtime rt = Runtime.getRuntime();
-            long usedMB = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-            long maxMB = rt.maxMemory() / (1024 * 1024);
-
-            int totalChg = areaManager.getAreaNames().stream().mapToInt(n -> blockTracker.getChangeCount(n)).sum();
-            int areaCount = areaManager.getAreaNames().size();
-
-            String bar = GRAD + "◆</gradient>"
-                    + "  " + gradHex(0.0) + usedMB + " <gray>/ <white>" + maxMB + "<gray>MB"
-                    + "  " + gradHex(0.25) + "◆"
-                    + "  " + gradHex(0.5) + totalChg + "<gray> changes"
-                    + "  " + gradHex(0.75) + "◆"
-                    + "  " + gradHex(1.0) + areaCount + "<gray> areas"
-                    + "  " + GRAD_R + "◆</gradient>";
-            player.sendActionBar(MM.deserialize(bar));
-        }, 20L, 20L);
+        Object task = SchedulerBridge.runEntityRepeating(Main.getInstance(), player,
+                () -> Chat.actionBar(player, overlayText()), OVERLAY_PERIOD_TICKS, OVERLAY_PERIOD_TICKS);
 
         debugTasks.put(uuid, task);
-        player.sendMessage(MM.deserialize("<#a8b4e0>! <gray>Debug overlay started. Run <white>/ar debug <gray>again to stop."));
+        Chat.send(player, "<#a8b4e0>! <gray>Debug overlay started. Run <white>/ar debug <gray>again to stop.");
     }
 
     private void handleHighlight(CommandSender sender, String[] args) {
-        if(!(sender instanceof Player player)) {
-            sender.sendMessage(Messages.get("command.players-only"));
-            return;
-        }
-
-        if(args.length < 2) {
-            player.sendMessage(MM.deserialize("<yellow>! <gray>Usage: <aqua>/ar highlight <yellow><name>"));
-            return;
-        }
-
-        String name = args[1];
-        Area area = areaManager.getArea(name);
-        if(area == null) {
-            player.sendMessage(Messages.get("area.not-found"));
+        Player player = asPlayer(sender);
+        if(player == null) {
             return;
         }
 
         UUID uuid = player.getUniqueId();
         if(highlightTasks.containsKey(uuid)) {
-            highlightTasks.remove(uuid).forEach(SchedulerBridge::cancel);
-            player.sendMessage(MM.deserialize("<red>! <gray>Highlight stopped."));
+            SchedulerBridge.cancel(highlightTasks.remove(uuid));
+            Chat.send(player, "<red>! <gray>Highlight stopped.");
             return;
         }
 
-        World world = area.getWorld();
+        Area area = requireArea(player, args, "highlight");
+        if(area == null) {
+            return;
+        }
+
+        World world = requireWorld(player, area);
         if(world == null) {
-            player.sendMessage(MM.deserialize("<red>! <gray>Area world is not loaded."));
             return;
         }
 
         Location min = new Location(world, area.getMinX(), area.getMinY(), area.getMinZ());
         Location max = new Location(world, area.getMaxX(), area.getMaxY(), area.getMaxZ());
-        Object task = SchedulerBridge.runEntityRepeating(Main.getInstance(), player, () -> {
-            ParticleUtil.drawBoxGradient(player, min, max, PARTICLE_C1, PARTICLE_C2);
-        }, 5L, 5L);
 
-        highlightTasks.put(uuid, List.of(task));
-        player.sendMessage(MM.deserialize("<#a8b4e0>! <gray>Highlighting <white>" + name + "<gray>. Run again to stop."));
+        Object task = SchedulerBridge.runEntityRepeating(Main.getInstance(), player,
+                () -> ParticleUtil.drawBoxGradient(player, min, max, PARTICLE_FROM, PARTICLE_TO),
+                HIGHLIGHT_PERIOD_TICKS, HIGHLIGHT_PERIOD_TICKS);
+
+        highlightTasks.put(uuid, task);
+        Chat.send(player, "<#a8b4e0>! <gray>Highlighting <white>" + area.getName() + "<gray>. Run again to stop.");
     }
 
-    private void sendDebugChat(CommandSender sender) {
-        ExecutorService exec = blockTracker.getExecutor();
-        String workerLine = "<white>?";
-        if(exec instanceof ThreadPoolExecutor tp) {
-            workerLine = "<white>" + tp.getCorePoolSize() + " <gray>pool <white>" + tp.getCompletedTaskCount() + " <gray>completed";
+    private String overlayText() {
+        int changes = 0;
+        for(String name : areaManager.getAreaNames()) {
+            changes += blockTracker.getChangeCount(name);
         }
 
-        Runtime rt = Runtime.getRuntime();
-        long usedMB = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-        long maxMB = rt.maxMemory() / (1024 * 1024);
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / BYTES_PER_MB;
+        long maxMb = runtime.maxMemory() / BYTES_PER_MB;
 
-        sender.sendMessage(MM.deserialize(GRAD + "<b>Debug</b></gradient>"));
-        sender.sendMessage(MM.deserialize("  <gray>Workers " + workerLine));
-        sender.sendMessage(MM.deserialize("  <gray>Heap <white>" + usedMB + "MB <gray>/ <white>" + maxMB + "MB"));
-        sender.sendMessage(MM.deserialize("  <gray>Storage <white>" + StorageFactory.areasType() + " <gray>areas <white>" + StorageFactory.changesType() + " <gray>changes"));
-        sender.sendMessage(MM.deserialize("  <gray>Scheduler " + (resetScheduler.isGlobalRunning() ? "<green>running" : "<red>stopped") + " <gray>per-area <white>" + resetScheduler.perAreaTaskCount()));
+        return GRAD + "◆</gradient>"
+                + "  " + gradientHex(0.0) + usedMb + " <gray>/ <white>" + maxMb + "<gray>MB"
+                + "  " + gradientHex(0.25) + "◆"
+                + "  " + gradientHex(0.5) + changes + "<gray> changes"
+                + "  " + gradientHex(0.75) + "◆"
+                + "  " + gradientHex(1.0) + areaManager.getAreaNames().size() + "<gray> areas"
+                + "  " + GRAD_R + "◆</gradient>";
+    }
+
+    private void sendDebugReport(CommandSender sender) {
+        ExecutorService executor = blockTracker.getExecutor();
+        String workers = "<white>?";
+        if(executor instanceof ThreadPoolExecutor) {
+            ThreadPoolExecutor pool = (ThreadPoolExecutor) executor;
+            workers = "<white>" + pool.getCorePoolSize() + " <gray>pool <white>"
+                    + pool.getCompletedTaskCount() + " <gray>completed";
+        }
+
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / BYTES_PER_MB;
+        long maxMb = runtime.maxMemory() / BYTES_PER_MB;
+
+        Chat.send(sender, GRAD + "<b>Debug</b></gradient>");
+        Chat.send(sender, "  <gray>Workers " + workers);
+        Chat.send(sender, "  <gray>Heap <white>" + usedMb + "MB <gray>/ <white>" + maxMb + "MB");
+        Chat.send(sender, "  <gray>Storage <white>" + StorageFactory.areasType()
+                + " <gray>areas <white>" + StorageFactory.changesType() + " <gray>changes");
+        Chat.send(sender, "  <gray>Scheduler "
+                + (resetScheduler.isGlobalRunning() ? "<green>running" : "<red>stopped")
+                + " <gray>per-area <white>" + resetScheduler.perAreaTaskCount());
 
         Collection<String> names = areaManager.getAreaNames();
-        if(!names.isEmpty()) {
-            sender.sendMessage(MM.deserialize("  " + GRAD + "<b>Areas</b></gradient> <gray>(" + names.size() + ")"));
-
-            for(String name : names) {
-                Area area = areaManager.getArea(name);
-                String sched = area.getScheduleSeconds() != null ? area.getScheduleSeconds() + "s" : "global";
-                sender.sendMessage(MM.deserialize(
-                        "  <dark_gray>◈ <white>" + name
-                        + " <gray>changes <white>" + blockTracker.getChangeCount(name)
-                        + " <gray>reset <white>" + area.isAutoResetEnabled()
-                        + " <gray>sched <white>" + sched
-                        + " <gray>track <white>" + area.isTrackingEnabled()));
-            }
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void sendPluginInfo(CommandSender sender) {
-        PluginDescriptionFile desc = Main.getInstance().getDescription();
-        String ver = desc.getVersion();
-        String authors = String.join(" & ", desc.getAuthors());
-        String description = Main.getInstance().getPluginMeta().getDescription() == null ? "" : Main.getInstance().getPluginMeta().getDescription();
-        sender.sendMessage(MM.deserialize(GRAD + "<b>AreaResetter</b></gradient> <gray>v" + ver));
-
-        if(!description.isEmpty()) {
-            sender.sendMessage(MM.deserialize("  <gray>" + description));
+        if(names.isEmpty()) {
+            return;
         }
 
-        sender.sendMessage(MM.deserialize("  <gray>by <white>" + authors));
-    }
+        Chat.send(sender, "  " + GRAD + "<b>Areas</b></gradient> <gray>(" + names.size() + ")");
 
-    private static boolean checkPerm(CommandSender sender, String permission) {
-        if(!sender.hasPermission(permission)) {
-            sender.sendMessage(Messages.get("command.no-permission"));
-            return false;
+        for(String name : names) {
+            Area area = areaManager.getArea(name);
+            Chat.send(sender, "  <dark_gray>◈ <white>" + name
+                    + " <gray>changes <white>" + blockTracker.getChangeCount(name)
+                    + " <gray>reset <white>" + area.isAutoResetEnabled()
+                    + " <gray>sched <white>" + scheduleLabel(area)
+                    + " <gray>track <white>" + area.isTrackingEnabled());
         }
-        return true;
     }
 
     private void sendOverview(CommandSender sender) {
@@ -541,7 +514,7 @@ public final class AreaResetterCommand implements CommandExecutor, TabCompleter 
 
         Collection<String> names = areaManager.getAreaNames();
         if(names.isEmpty()) {
-            sender.sendMessage(MM.deserialize("  <gray>No areas yet. Use <white>/ar create <name> <gray>to get started."));
+            Chat.send(sender, "  <gray>No areas yet. Use <white>/ar create <name> <gray>to get started.");
         } else {
             for(String name : names) {
                 sendAreaInfo(sender, areaManager.getArea(name));
@@ -553,47 +526,108 @@ public final class AreaResetterCommand implements CommandExecutor, TabCompleter 
 
     private void sendAreaInfo(CommandSender sender, Area area) {
         String world = area.getWorld() != null ? area.getWorld().getName() : "unknown";
-        String sched = area.getScheduleSeconds() != null ? area.getScheduleSeconds() + "s" : "global";
-        String maxCh = area.getMaxChanges() != null ? String.valueOf(area.getMaxChanges()) : "global";
+        String maxChanges = area.getMaxChanges() != null ? String.valueOf(area.getMaxChanges()) : "global";
         String cache = area.getCacheEntireArea() != null ? String.valueOf(area.getCacheEntireArea()) : "global";
-        String resetState = area.isAutoResetEnabled() ? "<green>enabled" : "<red>disabled";
-        String trackState = area.isTrackingEnabled() ? "<green>enabled" : "<red>disabled";
 
-        sender.sendMessage(MM.deserialize(GRAD + "<b>" + area.getName() + "</b></gradient>"));
-        sender.sendMessage(MM.deserialize("  <gray>World <white>" + world));
-        sender.sendMessage(MM.deserialize("  <gray>Min <white>" + area.getMinX() + " " + area.getMinY() + " " + area.getMinZ()));
-        sender.sendMessage(MM.deserialize("  <gray>Max <white>" + area.getMaxX() + " " + area.getMaxY() + " " + area.getMaxZ()));
-        sender.sendMessage(MM.deserialize("  <gray>Changes <white>" + blockTracker.getChangeCount(area.getName())));
-        sender.sendMessage(MM.deserialize("  <gray>Auto-reset " + resetState + " <gray>every <white>" + sched));
-        sender.sendMessage(MM.deserialize("  <gray>Tracking " + trackState + " <gray>max <white>" + maxCh + " <gray>cache <white>" + cache));
+        Chat.send(sender, GRAD + "<b>" + area.getName() + "</b></gradient>");
+        Chat.send(sender, "  <gray>World <white>" + world);
+        Chat.send(sender, "  <gray>Min <white>" + area.getMinX() + " " + area.getMinY() + " " + area.getMinZ());
+        Chat.send(sender, "  <gray>Max <white>" + area.getMaxX() + " " + area.getMaxY() + " " + area.getMaxZ());
+        Chat.send(sender, "  <gray>Changes <white>" + blockTracker.getChangeCount(area.getName()));
+        Chat.send(sender, "  <gray>Auto-reset " + state(area.isAutoResetEnabled())
+                + " <gray>every <white>" + scheduleLabel(area));
+        Chat.send(sender, "  <gray>Tracking " + state(area.isTrackingEnabled())
+                + " <gray>max <white>" + maxChanges + " <gray>cache <white>" + cache);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void sendPluginInfo(CommandSender sender) {
+        PluginDescriptionFile description = Main.getInstance().getDescription();
+
+        Chat.send(sender, GRAD + "<b>AreaResetter</b></gradient> <gray>v" + description.getVersion());
+
+        if(description.getDescription() != null && !description.getDescription().isEmpty()) {
+            Chat.send(sender, "  <gray>" + description.getDescription());
+        }
+
+        Chat.send(sender, "  <gray>by <white>" + String.join(" & ", description.getAuthors()));
     }
 
     private static void sendHelp(CommandSender sender) {
-        sender.sendMessage(MM.deserialize(GRAD + "<b>Commands</b></gradient>"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar wand <gray>selection wand"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar create <yellow><name> <gray>create area from selection"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar delete <yellow><name> <gray>delete area"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar reset <gold>[name] <gray>reset area or all"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar list <gray>list all areas"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar info <yellow><name> <gray>area details"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar edit <yellow><name> <gray>re-select area bounds"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar save <yellow><name> <gray>apply new bounds"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar set <yellow><name> <key> <value> <gray>per-area settings"));
-        sender.sendMessage(MM.deserialize("    <gray>keys: <aqua>" + String.join(" <gray>/ <aqua>", SET_KEYS)));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar debug <gray>stats + live action bar overlay"));
-        sender.sendMessage(MM.deserialize("  <aqua>/ar highlight <yellow><name> <gray>toggle area outline particles"));
+        Chat.send(sender, GRAD + "<b>Commands</b></gradient>");
+        Chat.send(sender, "  <aqua>/ar wand <gray>selection wand");
+        Chat.send(sender, "  <aqua>/ar create <yellow><name> <gray>create area from selection");
+        Chat.send(sender, "  <aqua>/ar delete <yellow><name> <gray>delete area");
+        Chat.send(sender, "  <aqua>/ar reset <gold>[name] <gray>reset area or all");
+        Chat.send(sender, "  <aqua>/ar list <gray>list all areas");
+        Chat.send(sender, "  <aqua>/ar info <yellow><name> <gray>area details");
+        Chat.send(sender, "  <aqua>/ar edit <yellow><name> <gray>re-select area bounds");
+        Chat.send(sender, "  <aqua>/ar save <yellow><name> <gray>apply new bounds");
+        Chat.send(sender, "  <aqua>/ar set <yellow><name> <key> <value> <gray>per-area settings");
+        Chat.send(sender, "    <gray>keys: <aqua>" + String.join(" <gray>/ <aqua>", SET_KEYS));
+        Chat.send(sender, "  <aqua>/ar debug <gray>stats + live action bar overlay");
+        Chat.send(sender, "  <aqua>/ar highlight <yellow><name> <gray>toggle area outline particles");
     }
 
-    private static String gradHex(double t) {
-        int r = (int)(0xa8 + (0xe0 - 0xa8) * t);
-        int g = (int)(0xb4 + (0xa4 - 0xb4) * t);
-        int b = (int)(0xe0 + (0xd8 - 0xe0) * t);
+    private @Nullable Player asPlayer(CommandSender sender) {
+        if(sender instanceof Player) {
+            return (Player) sender;
+        }
+
+        Chat.send(sender, Messages.get("command.players-only"));
+        return null;
+    }
+
+    private @Nullable Area requireArea(CommandSender sender, String[] args, String usage) {
+        if(args.length < 2) {
+            Chat.send(sender, "<yellow>! <gray>Usage: <aqua>/ar " + usage + " <yellow><name>");
+            return null;
+        }
+
+        Area area = areaManager.getArea(args[1]);
+        if(area == null) {
+            Chat.send(sender, Messages.get("area.not-found"));
+        }
+
+        return area;
+    }
+
+    private @Nullable SelectionManager.Selection requireSelection(Player player) {
+        if(!selectionManager.hasCompleteSelection(player.getUniqueId())) {
+            Chat.send(player, Messages.get("area.no-selection"));
+            return null;
+        }
+
+        return selectionManager.getSelection(player.getUniqueId());
+    }
+
+    private static @Nullable World requireWorld(CommandSender sender, Area area) {
+        World world = area.getWorld();
+        if(world == null) {
+            Chat.send(sender, "<red>! <gray>Area world is not loaded.");
+        }
+
+        return world;
+    }
+
+    private static String scheduleLabel(Area area) {
+        return area.getScheduleSeconds() != null ? area.getScheduleSeconds() + "s" : "global";
+    }
+
+    private static String state(boolean enabled) {
+        return enabled ? "<green>enabled" : "<red>disabled";
+    }
+
+    private static String gradientHex(double t) {
+        int r = (int) (0xa8 + (0xe0 - 0xa8) * t);
+        int g = (int) (0xb4 + (0xa4 - 0xb4) * t);
+        int b = (int) (0xe0 + (0xd8 - 0xe0) * t);
         return String.format("<#%02x%02x%02x>", r, g, b);
     }
 
-    private static @Nullable Integer parseIntSafe(String s) {
+    private static @Nullable Integer parseIntOrNull(String value) {
         try {
-            return Integer.parseInt(s);
+            return Integer.parseInt(value);
         } catch(NumberFormatException e) {
             return null;
         }

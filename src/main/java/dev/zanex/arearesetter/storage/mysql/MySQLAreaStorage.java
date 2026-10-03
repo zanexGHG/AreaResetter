@@ -12,7 +12,6 @@ import java.sql.Types;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** MySQL storage backend for area configuration. */
 public final class MySQLAreaStorage implements AreaStorageBackend {
     private final MySQLPool pool;
     private final Executor executor;
@@ -39,6 +38,7 @@ public final class MySQLAreaStorage implements AreaStorageBackend {
             } catch(SQLException e) {
                 Main.getInstance().getLogger().warning("Failed to load areas from MySQL: " + e.getMessage());
             }
+
             return areas;
         }, executor);
     }
@@ -46,20 +46,20 @@ public final class MySQLAreaStorage implements AreaStorageBackend {
     @Override
     public CompletableFuture<Void> saveAreas(Collection<Area> areas) {
         return CompletableFuture.runAsync(() -> {
-            String sql = """
-                INSERT INTO areas
-                    (name, world_uuid, min_x, min_y, min_z, max_x, max_y, max_z,
-                     auto_reset_enabled, schedule_seconds, max_changes, cache_entire_area, tracking_enabled)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON DUPLICATE KEY UPDATE
-                    world_uuid=VALUES(world_uuid),
-                    min_x=VALUES(min_x), min_y=VALUES(min_y), min_z=VALUES(min_z),
-                    max_x=VALUES(max_x), max_y=VALUES(max_y), max_z=VALUES(max_z),
-                    auto_reset_enabled=VALUES(auto_reset_enabled),
-                    schedule_seconds=VALUES(schedule_seconds),
-                    max_changes=VALUES(max_changes),
-                    cache_entire_area=VALUES(cache_entire_area),
-                    tracking_enabled=VALUES(tracking_enabled)""";
+            String sql = "INSERT INTO areas"
+                    + " (name, world_uuid, min_x, min_y, min_z, max_x, max_y, max_z,"
+                    + "  auto_reset_enabled, schedule_seconds, max_changes, cache_entire_area, tracking_enabled)"
+                    + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                    + " ON DUPLICATE KEY UPDATE"
+                    + "  world_uuid=VALUES(world_uuid),"
+                    + "  min_x=VALUES(min_x), min_y=VALUES(min_y), min_z=VALUES(min_z),"
+                    + "  max_x=VALUES(max_x), max_y=VALUES(max_y), max_z=VALUES(max_z),"
+                    + "  auto_reset_enabled=VALUES(auto_reset_enabled),"
+                    + "  schedule_seconds=VALUES(schedule_seconds),"
+                    + "  max_changes=VALUES(max_changes),"
+                    + "  cache_entire_area=VALUES(cache_entire_area),"
+                    + "  tracking_enabled=VALUES(tracking_enabled)";
+
             try(Connection con = pool.getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
                 con.setAutoCommit(false);
                 for(Area a : areas) {
@@ -68,24 +68,29 @@ public final class MySQLAreaStorage implements AreaStorageBackend {
                     ps.setInt(3, a.getMinX()); ps.setInt(4, a.getMinY()); ps.setInt(5, a.getMinZ());
                     ps.setInt(6, a.getMaxX()); ps.setInt(7, a.getMaxY()); ps.setInt(8, a.getMaxZ());
                     ps.setInt(9, a.isAutoResetEnabled() ? 1 : 0);
+
                     if(a.getScheduleSeconds() != null) {
                         ps.setInt(10, a.getScheduleSeconds());
                     } else {
                         ps.setNull(10, Types.INTEGER);
                     }
+
                     if(a.getMaxChanges() != null) {
                         ps.setInt(11, a.getMaxChanges());
                     } else {
                         ps.setNull(11, Types.INTEGER);
                     }
+
                     if(a.getCacheEntireArea() != null) {
                         ps.setInt(12, a.getCacheEntireArea() ? 1 : 0);
                     } else {
                         ps.setNull(12, Types.INTEGER);
                     }
+
                     ps.setInt(13, a.isTrackingEnabled() ? 1 : 0);
                     ps.addBatch();
                 }
+
                 ps.executeBatch();
                 con.commit();
             } catch(SQLException e) {
@@ -106,10 +111,5 @@ public final class MySQLAreaStorage implements AreaStorageBackend {
                         "Failed to delete area '" + name + "' from MySQL: " + e.getMessage());
             }
         }, executor);
-    }
-
-    @Override
-    public void close() {
-        // pool lifecycle managed by StorageFactory
     }
 }

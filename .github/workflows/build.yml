@@ -25,7 +25,7 @@ jobs:
       - name: Build
         run: |
           chmod +x gradlew
-          BASE=$(grep '^version=' gradle.properties | cut -d= -f2)
+          BASE=$(./gradlew -q properties --property version | awk '/^version:/ {print $2}')
           SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
           ./gradlew build -Pversion="${BASE}+${SHA}"
 

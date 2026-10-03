@@ -6,100 +6,126 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.lang.reflect.Method;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
- * Compatibility shim for Folia / Paper / Spigot scheduling differences.
- * Falls back to {@code BukkitScheduler} on servers without Paper's async/region schedulers.
+ * Uses Folia's schedulers where they exist and {@code BukkitScheduler} otherwise.
+ * They are absent from the API this compiles against, hence the reflection.
+ * Tasks are returned as {@code Object} because the two families share no type.
  */
 public final class SchedulerBridge {
-    private static final boolean HAS_REGION;
-    private static final boolean HAS_ASYNC;
-    private static final boolean HAS_ENTITY;
+    private static final Object REGION_SCHEDULER = schedulerFrom(Bukkit.class, "getRegionScheduler");
+    private static final Object ASYNC_SCHEDULER = schedulerFrom(Bukkit.class, "getAsyncScheduler");
 
-    static {
-        boolean region = false, async = false, entity = false;
-        try {
-            Bukkit.class.getMethod("getRegionScheduler");
-            region = true;
-        } catch(NoSuchMethodException ignored) {}
-        try {
-            Bukkit.class.getMethod("getAsyncScheduler");
-            async = true;
-        } catch(NoSuchMethodException ignored) {}
-        try {
-            Player.class.getMethod("getScheduler");
-            entity = true;
-        } catch(NoSuchMethodException ignored) {}
-        HAS_REGION = region;
-        HAS_ASYNC = async;
-        HAS_ENTITY = entity;
-    }
+    private static final Method REGION_EXECUTE =
+            method(REGION_SCHEDULER, "execute", Plugin.class, Location.class, Runnable.class);
+    private static final Method ASYNC_AT_FIXED_RATE =
+            method(ASYNC_SCHEDULER, "runAtFixedRate", Plugin.class, Consumer.class,
+                    long.class, long.class, TimeUnit.class);
+
+    private static final Method ENTITY_SCHEDULER = method(Player.class, "getScheduler");
+    private static final Method ENTITY_AT_FIXED_RATE = ENTITY_SCHEDULER == null ? null
+            : method(ENTITY_SCHEDULER.getReturnType(), "runAtFixedRate", Plugin.class, Consumer.class,
+                    Runnable.class, long.class, long.class);
+
+    private static final long TICKS_PER_SECOND = 20L;
 
     private SchedulerBridge() {
     }
 
-    /** Runs {@code task} on the correct thread for the given location (Folia-safe). */
     public static void runOnLocation(Plugin plugin, Location loc, Runnable task) {
-        if(HAS_REGION) {
-            Bukkit.getRegionScheduler().execute(plugin, loc, task);
-        } else {
+        if(REGION_EXECUTE == null) {
             Bukkit.getScheduler().runTask(plugin, task);
+            return;
         }
+
+        invoke(REGION_EXECUTE, REGION_SCHEDULER, plugin, loc, task);
     }
 
-    /**
-     * Starts a repeating async task. Returns an opaque handle for {@link #cancel(Object)}.
-     *
-     * @param seconds period in seconds
-     */
     public static Object runAsyncRepeating(Plugin plugin, Runnable task, long seconds) {
-        if(HAS_ASYNC) {
-            return Bukkit.getAsyncScheduler().runAtFixedRate(
-                    plugin, t -> task.run(), seconds, seconds, TimeUnit.SECONDS);
+        if(ASYNC_AT_FIXED_RATE == null) {
+            long ticks = seconds * TICKS_PER_SECOND;
+            return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, task, ticks, ticks);
         }
-        long ticks = seconds * 20L;
-        return Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, task, ticks, ticks);
+
+        return invoke(ASYNC_AT_FIXED_RATE, ASYNC_SCHEDULER,
+                plugin, ignored(task), seconds, seconds, TimeUnit.SECONDS);
     }
 
-    /**
-     * Starts a repeating sync task tied to a player entity (Folia entity-scheduler safe).
-     *
-     * @return opaque task handle
-     */
-    public static Object runEntityRepeating(Plugin plugin, Player player,
-                                             Runnable task, long delayTicks, long periodTicks) {
-        if(HAS_ENTITY) {
-            return player.getScheduler().runAtFixedRate(
-                    plugin, t -> task.run(), null, delayTicks, periodTicks);
+    public static Object runEntityRepeating(Plugin plugin, Player player, Runnable task,
+                                            long delayTicks, long periodTicks) {
+        if(ENTITY_AT_FIXED_RATE == null) {
+            return Bukkit.getScheduler().runTaskTimer(plugin, task, delayTicks, periodTicks);
         }
-        return Bukkit.getScheduler().runTaskTimer(plugin, task, delayTicks, periodTicks);
+
+        Object scheduler = invoke(ENTITY_SCHEDULER, player);
+        return invoke(ENTITY_AT_FIXED_RATE, scheduler,
+                plugin, ignored(task), null, delayTicks, periodTicks);
     }
 
     public static void cancel(Object task) {
         if(task == null) {
             return;
         }
-        if(task instanceof BukkitTask bt) {
-            bt.cancel();
+
+        if(task instanceof BukkitTask) {
+            ((BukkitTask) task).cancel();
             return;
         }
+
         try {
             task.getClass().getMethod("cancel").invoke(task);
-        } catch(Exception ignored) {}
+        } catch(ReflectiveOperationException ignored) {
+        }
     }
 
     public static boolean isCancelled(Object task) {
         if(task == null) {
             return true;
         }
-        if(task instanceof BukkitTask bt) {
-            return bt.isCancelled();
+
+        if(task instanceof BukkitTask) {
+            return ((BukkitTask) task).isCancelled();
         }
+
         try {
             return (Boolean) task.getClass().getMethod("isCancelled").invoke(task);
-        } catch(Exception ignored) {
+        } catch(ReflectiveOperationException e) {
             return false;
+        }
+    }
+
+    /** Folia hands the scheduled task to the callback; nothing here needs it. */
+    private static Consumer<Object> ignored(Runnable task) {
+        return scheduledTask -> task.run();
+    }
+
+    private static Object schedulerFrom(Class<?> owner, String getter) {
+        Method method = method(owner, getter);
+        return method == null ? null : invoke(method, null);
+    }
+
+    private static Method method(Object owner, String name, Class<?>... parameterTypes) {
+        return owner == null ? null : method(owner.getClass(), name, parameterTypes);
+    }
+
+    private static Method method(Class<?> owner, String name, Class<?>... parameterTypes) {
+        try {
+            Method method = owner.getMethod(name, parameterTypes);
+            method.setAccessible(true);
+            return method;
+        } catch(NoSuchMethodException | SecurityException e) {
+            return null;
+        }
+    }
+
+    private static Object invoke(Method method, Object target, Object... args) {
+        try {
+            return method.invoke(target, args);
+        } catch(ReflectiveOperationException e) {
+            throw new IllegalStateException("Folia scheduler call failed: " + method.getName(), e);
         }
     }
 }

@@ -1,21 +1,32 @@
 # AreaResetter
 
-A thread-safe area resetting plugin for [Paper](https://papermc.io/) and [Folia](https://papermc.io/software/folia) servers.
+A thread-safe area resetting plugin for [Paper](https://papermc.io/), [Folia](https://papermc.io/software/folia) and Spigot servers.
 Tracks every block change inside a defined region and restores it on demand or on a configurable schedule.
 
 **Authors:** zanexGHG, Fynn
-**Minimum server version:** Paper 1.20.6+
+**Supported servers:** Spigot/Paper 1.13 through 26.2, plus Folia
+
+The plugin is compiled against the 1.13 API and targets Java 8 bytecode, so a
+single jar covers the whole range. Adventure/MiniMessage is bundled and
+relocated, which is what keeps the formatted messages working on servers that
+have no Adventure of their own.
 
 ---
 
 ## Features
 
 - Define named areas with an in-game wand (no WorldEdit required)
-- Tracks block breaks, placements, explosions, burns, and fades
+- Tracks breaks, placements, explosions, fire, fluid flow, pistons, growth,
+  spread, decay, bonemeal, sponges, and entity-caused changes (endermen,
+  falling blocks, trampling)
 - Manual reset per area or all at once
 - Configurable auto-reset scheduler
-- Folia compatible (uses `RegionScheduler` / `AsyncScheduler`)
+- Folia compatible (uses `RegionScheduler` / `AsyncScheduler` when present)
 - Configurable messages via `messages.yml` with full MiniMessage support
+
+> Block *states* are restored exactly, including every property. Tile-entity
+> contents are not captured — a restored chest comes back empty, and sign text
+> is lost — because `BlockData` does not carry NBT.
 
 ## Usage
 
@@ -57,25 +68,29 @@ Tracks every block change inside a defined region and restores it on demand or o
 
 Output: `build/libs/AreaResetter-<version>.jar`
 
+To spin up a dev server, `./gradlew runServer` pulls the newest Paper release
+automatically. Pass `-PmcVersion=` to pin one — for example
+`./gradlew runServer -PmcVersion=1.13` to check the oldest supported version.
+The matching JDK is selected from Paper's API, so no local setup is needed.
+
 ## Developer API
 
 AreaResetter exposes a public API so other plugins can query areas and trigger resets.
 
-### Dependency (build.gradle)
+### Dependency (build.gradle.kts)
 
-```groovy
+```kotlin
 repositories {
-    maven {
-        url = uri('https://maven.pkg.github.com/zanexGHG/AreaResetter')
+    maven("https://maven.pkg.github.com/zanexGHG/AreaResetter") {
         credentials {
-            username = project.findProperty('gpr.user') ?: System.getenv('GITHUB_ACTOR')
-            password = project.findProperty('gpr.key')  ?: System.getenv('GITHUB_TOKEN')
+            username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+            password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
         }
     }
 }
 
 dependencies {
-    compileOnly 'dev.zanex:arearesetter:1.0.0'
+    compileOnly("dev.zanex:arearesetter:1.0.0")
 }
 ```
 
@@ -116,4 +131,3 @@ For any questions or suggestions, feel free to open an issue.
 
 ## Additional credits
 - **Co-Authored** in CodeWithMe by Fynn.
-- **Comments**, **JavaDocs** and **Documentation** by Claude-Code.

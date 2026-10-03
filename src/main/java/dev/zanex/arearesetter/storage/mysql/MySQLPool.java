@@ -5,6 +5,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import dev.zanex.arearesetter.Main;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,11 +16,9 @@ import java.sql.Statement;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
-/** Shared HikariCP connection pool used by MySQL storage backends. */
 public final class MySQLPool {
     private final HikariDataSource ds;
 
-    /** Reads credentials from {@code mysql.yml}. */
     public MySQLPool() {
         YamlConfiguration cfg = YamlConfiguration.loadConfiguration(
                 new File(Main.getInstance().getDataFolder(), "mysql.yml"));
@@ -42,27 +41,13 @@ public final class MySQLPool {
         initSchema();
     }
 
-    /** Direct constructor — bypasses {@code mysql.yml} (useful for testing or advanced setups). */
-    public MySQLPool(String jdbcUrl, String username, String password) {
-        HikariConfig hcfg = new HikariConfig();
-        hcfg.setJdbcUrl(jdbcUrl);
-        hcfg.setUsername(username);
-        hcfg.setPassword(password);
-        hcfg.setMaximumPoolSize(5);
-        hcfg.setMinimumIdle(1);
-        hcfg.setConnectionTimeout(5000);
-        hcfg.setPoolName("AreaResetter-MySQL-Test");
-        this.ds = new HikariDataSource(hcfg);
-        initSchema();
-    }
-
     private void initSchema() {
         try(InputStream is = MySQLPool.class.getResourceAsStream("/SCHEMA.sql")) {
             if(is == null) {
                 Main.getInstance().getLogger().warning("SCHEMA.sql not found in plugin resources.");
                 return;
             }
-            String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            String raw = readAll(is);
             String stripped = Arrays.stream(raw.split("\n"))
                     .filter(line -> !line.trim().startsWith("--"))
                     .collect(Collectors.joining("\n"));
@@ -83,6 +68,18 @@ public final class MySQLPool {
         } catch(IOException | SQLException e) {
             Main.getInstance().getLogger().severe("Failed to init MySQL schema: " + e.getMessage());
         }
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+
+        int read;
+        while((read = in.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
     }
 
     public Connection getConnection() throws SQLException {

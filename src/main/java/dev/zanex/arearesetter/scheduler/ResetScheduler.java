@@ -5,9 +5,9 @@ import dev.zanex.arearesetter.area.Area;
 import dev.zanex.arearesetter.area.AreaManager;
 import dev.zanex.arearesetter.config.Messages;
 import dev.zanex.arearesetter.tracking.BlockTracker;
+import dev.zanex.arearesetter.util.Chat;
 import dev.zanex.arearesetter.util.SchedulerBridge;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import org.bukkit.Bukkit;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -91,7 +91,8 @@ public final class ResetScheduler {
         }
 
         if(count > 0) {
-            Bukkit.getServer().sendMessage(Messages.get("reset.scheduled-done", Placeholder.unparsed("count", String.valueOf(count))));
+            Chat.broadcast(Messages.get("reset.scheduled-done",
+                    Placeholder.unparsed("count", String.valueOf(count))));
         }
     }
 }

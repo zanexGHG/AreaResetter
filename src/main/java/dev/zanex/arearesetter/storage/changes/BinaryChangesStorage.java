@@ -13,16 +13,18 @@ import java.util.concurrent.*;
 /**
  * Compact binary storage for block-change data.
  *
- * Format (v2):
+ * <p>Layout (v2):
+ * <pre>
  *   [4] magic 0x41524342
- *   [1] version = 2
- *   [2] string table size (unique block types)
- *   for each string: [1] byte length + [N] UTF-8 bytes
+ *   [1] version
+ *   [2] string table size
+ *       per entry: [1] length + [N] UTF-8 bytes
  *   [4] record count
- *   for each record: [4] x  [2] y  [4] z  [2] type index
+ *       per record: [4] x  [2] y  [4] z  [2] string table index
+ * </pre>
  *
- * Per-record size: 12 bytes fixed (vs old ~34+ bytes with inline strings).
- * A 1000-block area with 20 unique types uses ~12 KB instead of ~34 KB.
+ * <p>Interning the block state strings fixes each record at 12 bytes. v1 files
+ * are still readable and get rewritten as v2 on the next save.
  */
 public final class BinaryChangesStorage implements StorageBackend {
     private static final int MAGIC = 0x41524342;
@@ -117,7 +119,7 @@ public final class BinaryChangesStorage implements StorageBackend {
                 new BufferedInputStream(Files.newInputStream(file)))) {
             int first = in.readInt();
             if(first == MAGIC) {
-                in.readByte(); // version byte, reserved for future use
+                in.readByte();
                 readV2(in, map);
             } else {
                 readV1Legacy(in, map, first);
@@ -138,6 +140,7 @@ public final class BinaryChangesStorage implements StorageBackend {
             in.readFully(bytes);
             strings[i] = new String(bytes, StandardCharsets.UTF_8);
         }
+
         int count = in.readInt();
         for(int i = 0; i < count; i++) {
             int x = in.readInt();

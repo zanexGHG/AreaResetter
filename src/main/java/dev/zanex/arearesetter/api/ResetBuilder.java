@@ -7,28 +7,26 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
- * Fluent builder for configuring and executing an area reset.
- * Obtain an instance via {@link AreaResetterAPI#resetBuilder(String)}.
+ * Configures a single reset. Obtained from {@link AreaResetterAPI#resetBuilder(String)}.
  *
- * <p>Example:
  * <pre>{@code
  * AreaResetterAPI.get()
  *     .resetBuilder("spawn")
- *     .threads(2)
  *     .maxChanges(500)
- *     .onComplete(n -> Bukkit.broadcast("Reset " + n + " blocks"))
+ *     .onComplete(blocks -> getLogger().info("Reset " + blocks + " blocks"))
  *     .execute();
  * }</pre>
  */
 public final class ResetBuilder {
     private final String areaName;
-    private Executor executor;
 
-    private boolean keepChanges = false;
+    private Executor executor;
+    private boolean keepChanges;
     private int maxChanges = -1;
     private int threads = -1;
     private boolean cacheBlockData = true;
@@ -41,81 +39,47 @@ public final class ResetBuilder {
         this.executor = Main.getInstance().getBlockTracker().getExecutor();
     }
 
-    /**
-     * Sets a custom executor for the reset task.
-     *
-     * @param executor the executor to use
-     */
     @NotNull
     public ResetBuilder executor(@NotNull Executor executor) {
         this.executor = executor;
         return this;
     }
 
-    /**
-     * Creates a dedicated fixed thread pool with the given number of threads.
-     * Overrides any executor set via {@link #executor(Executor)}.
-     *
-     * @param n number of threads (minimum 1)
-     */
+    /** Uses a dedicated pool, shut down once the reset finishes. Overrides {@link #executor(Executor)}. */
     @NotNull
     public ResetBuilder threads(int n) {
         this.threads = Math.max(1, n);
         return this;
     }
 
-    /**
-     * Limits the number of block changes to restore in this reset.
-     *
-     * @param max maximum number of changes; {@code -1} means no limit
-     */
+    /** @param max most blocks to restore; {@code -1} for no limit */
     @NotNull
     public ResetBuilder maxChanges(int max) {
         this.maxChanges = max;
         return this;
     }
 
-    /**
-     * Controls whether block data is cached during the reset to avoid
-     * repeated parsing of block state strings.
-     *
-     * @param cache {@code true} to enable caching (default)
-     */
+    /** Reuses parsed {@code BlockData} rather than re-parsing each state string. On by default. */
     @NotNull
     public ResetBuilder cacheBlockData(boolean cache) {
         this.cacheBlockData = cache;
         return this;
     }
 
-    /**
-     * If {@code true}, the tracked block changes are retained after the reset
-     * so the area can be reset again without re-tracking.
-     *
-     * @param keep {@code true} to keep changes
-     */
+    /** Keeps tracked changes so the area can be reset again without re-tracking. Off by default. */
     @NotNull
     public ResetBuilder keepChanges(boolean keep) {
         this.keepChanges = keep;
         return this;
     }
 
-    /**
-     * Registers a callback invoked with the number of blocks restored once
-     * the reset future completes.
-     *
-     * @param callback consumer receiving the block count
-     */
     @NotNull
     public ResetBuilder onComplete(@NotNull Consumer<Integer> callback) {
         this.onComplete = callback;
         return this;
     }
 
-    /**
-     * Executes the reset and returns a future that resolves to the number
-     * of blocks restored. If the area does not exist, the future completes
-     * with {@code 0} immediately.
-     */
+    /** @return blocks restored, or {@code 0} if the area does not exist */
     @NotNull
     public CompletableFuture<Integer> execute() {
         Area area = Main.getInstance().getAreaManager().getArea(areaName);
@@ -127,8 +91,16 @@ public final class ResetBuilder {
             return CompletableFuture.completedFuture(0);
         }
 
-        Executor exec = threads > 0 ? Executors.newFixedThreadPool(threads) : executor;
-        CompletableFuture<Integer> future = Main.getInstance().getBlockTracker().resetArea(area, exec, keepChanges, maxChanges, cacheBlockData);
+        ExecutorService dedicated = threads > 0 ? Executors.newFixedThreadPool(threads) : null;
+        Executor exec = dedicated != null ? dedicated : executor;
+
+        CompletableFuture<Integer> future = Main.getInstance().getBlockTracker()
+                .resetArea(area, exec, keepChanges, maxChanges, cacheBlockData);
+
+        if(dedicated != null) {
+            future.whenComplete((blocks, error) -> dedicated.shutdown());
+        }
+
         if(onComplete != null) {
             future.thenAccept(onComplete);
         }

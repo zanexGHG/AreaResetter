@@ -35,12 +35,13 @@ public final class JsonAreaStorage implements AreaStorageBackend {
             for(File file : files) {
                 String name = file.getName().replace(".json", "");
                 try(Reader r = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
-                    areas.add(Area.fromJson(JsonParser.parseReader(r).getAsJsonObject()));
+                    areas.add(Area.fromJson(new JsonParser().parse(r).getAsJsonObject()));
                 } catch(Exception e) {
                     Main.getInstance().getLogger()
                             .warning("Failed to load area '" + name + "': " + e.getMessage());
                 }
             }
+
             return areas;
         }, executor);
     }
